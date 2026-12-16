@@ -1,0 +1,438 @@
+{
+    "Application":  {
+                        "Screens":  [
+                                        {
+                                            "Name":  "Screen1",
+                                            "Components":  [
+                                                               {
+                                                                   "Type":  "Box",
+                                                                   "Name":  "background",
+                                                                   "X":  0,
+                                                                   "Y":  0,
+                                                                   "Width":  320,
+                                                                   "Height":  480,
+                                                                   "Color":  {
+                                                                                 "Red":  16,
+                                                                                 "Green":  24,
+                                                                                 "Blue":  48
+                                                                             }
+                                                               },
+                                                               {
+                                                                   "Type":  "TextArea",
+                                                                   "Name":  "title",
+                                                                   "X":  12,
+                                                                   "Y":  10,
+                                                                   "Width":  180,
+                                                                   "Height":  26,
+                                                                   "TextId":  "__SingleUse_TITL",
+                                                                   "TextRotation":  "0",
+                                                                   "Color":  {
+                                                                                 "Red":  255,
+                                                                                 "Green":  255,
+                                                                                 "Blue":  255
+                                                                             }
+                                                               },
+                                                               {
+                                                                   "Type":  "TextArea",
+                                                                   "Name":  "statusText",
+                                                                   "X":  190,
+                                                                   "Y":  10,
+                                                                   "Width":  118,
+                                                                   "Height":  26,
+                                                                   "TextId":  "__SingleUse_STAT",
+                                                                   "TextRotation":  "0",
+                                                                   "Color":  {
+                                                                                 "Red":  255,
+                                                                                 "Green":  200,
+                                                                                 "Blue":  0
+                                                                             },
+                                                                   "Wildcard1":  {
+                                                                                     "UseBuffer":  true,
+                                                                                     "BufferSize":  12
+                                                                                 }
+                                                               },
+                                                               {
+                                                                   "Type":  "TextArea",
+                                                                   "Name":  "clockText",
+                                                                   "X":  0,
+                                                                   "Y":  42,
+                                                                   "Width":  320,
+                                                                   "Height":  50,
+                                                                   "TextId":  "__SingleUse_CLCK",
+                                                                   "TextRotation":  "0",
+                                                                   "Color":  {
+                                                                                 "Red":  255,
+                                                                                 "Green":  255,
+                                                                                 "Blue":  255
+                                                                             },
+                                                                   "Wildcard1":  {
+                                                                                     "UseBuffer":  true,
+                                                                                     "BufferSize":  10
+                                                                                 }
+                                                               },
+                                                               {
+                                                                   "Type":  "TextArea",
+                                                                   "Name":  "cpuText",
+                                                                   "X":  12,
+                                                                   "Y":  100,
+                                                                   "Width":  200,
+                                                                   "Height":  26,
+                                                                   "TextId":  "__SingleUse_CPUT",
+                                                                   "TextRotation":  "0",
+                                                                   "Color":  {
+                                                                                 "Red":  80,
+                                                                                 "Green":  200,
+                                                                                 "Blue":  255
+                                                                             },
+                                                                   "Wildcard1":  {
+                                                                                     "UseBuffer":  true,
+                                                                                     "BufferSize":  5
+                                                                                 }
+                                                               },
+                                                               {
+                                                                   "Type":  "BoxWithBorder",
+                                                                   "Name":  "graphBackground",
+                                                                   "X":  12,
+                                                                   "Y":  128,
+                                                                   "Width":  296,
+                                                                   "Height":  120,
+                                                                   "Color":  {
+                                                                                 "Red":  24,
+                                                                                 "Green":  36,
+                                                                                 "Blue":  68
+                                                                             },
+                                                                   "BorderColor":  {
+                                                                                       "Red":  60,
+                                                                                       "Green":  80,
+                                                                                       "Blue":  120
+                                                                                   },
+                                                                   "BorderSize":  1
+                                                               },
+                                                               {
+                                                                   "Type":  "DynamicGraph",
+                                                                   "Name":  "cpuGraph",
+                                                                   "X":  12,
+                                                                   "Y":  128,
+                                                                   "Width":  296,
+                                                                   "Height":  120,
+                                                                   "DataSeed":  1,
+                                                                   "NumberOfValues":  60,
+                                                                   "MaxY":  100,
+                                                                   "Precision":  "1",
+                                                                   "LastIndex":  59,
+                                                                   "XAxisScale":  1,
+                                                                   "PaddingTop":  4,
+                                                                   "PaddingBottom":  4,
+                                                                   "PaddingLeft":  4,
+                                                                   "PaddingRight":  4,
+                                                                   "GraphType":  "GraphScroll",
+                                                                   "GraphDrawers":  [
+                                                                                        {
+                                                                                            "Type":  "LineDrawer",
+                                                                                            "LineWidth":  2,
+                                                                                            "FileNameImage":  "",
+                                                                                            "Color":  {
+                                                                                                          "Red":  80,
+                                                                                                          "Green":  200,
+                                                                                                          "Blue":  255
+                                                                                                      }
+                                                                                        }
+                                                                                    ],
+                                                                   "YAxisGrid":  {
+                                                                                     "Type":  "GraphGrid",
+                                                                                     "Color":  {
+                                                                                                   "Red":  50,
+                                                                                                   "Green":  64,
+                                                                                                   "Blue":  100
+                                                                                               },
+                                                                                     "Interval":  25,
+                                                                                     "LineWidth":  1
+                                                                                 }
+                                                               },
+                                                               {
+                                                                   "Type":  "TextArea",
+                                                                   "Name":  "ramText",
+                                                                   "X":  12,
+                                                                   "Y":  258,
+                                                                   "Width":  200,
+                                                                   "Height":  26,
+                                                                   "TextId":  "__SingleUse_RAMT",
+                                                                   "TextRotation":  "0",
+                                                                   "Color":  {
+                                                                                 "Red":  255,
+                                                                                 "Green":  160,
+                                                                                 "Blue":  60
+                                                                             },
+                                                                   "Wildcard1":  {
+                                                                                     "UseBuffer":  true,
+                                                                                     "BufferSize":  5
+                                                                                 }
+                                                               },
+                                                               {
+                                                                   "Type":  "Box",
+                                                                   "Name":  "ramBarBackground",
+                                                                   "X":  12,
+                                                                   "Y":  288,
+                                                                   "Width":  296,
+                                                                   "Height":  22,
+                                                                   "Color":  {
+                                                                                 "Red":  40,
+                                                                                 "Green":  52,
+                                                                                 "Blue":  84
+                                                                             }
+                                                               },
+                                                               {
+                                                                   "Type":  "Box",
+                                                                   "Name":  "ramBar",
+                                                                   "X":  12,
+                                                                   "Y":  288,
+                                                                   "Width":  0,
+                                                                   "Height":  22,
+                                                                   "Color":  {
+                                                                                 "Red":  255,
+                                                                                 "Green":  160,
+                                                                                 "Blue":  60
+                                                                             }
+                                                               },
+                                                               {
+                                                                   "Type":  "TextArea",
+                                                                   "Name":  "ledHeading",
+                                                                   "X":  12,
+                                                                   "Y":  326,
+                                                                   "Width":  296,
+                                                                   "Height":  26,
+                                                                   "TextId":  "__SingleUse_LEDH",
+                                                                   "TextRotation":  "0",
+                                                                   "Color":  {
+                                                                                 "Red":  170,
+                                                                                 "Green":  180,
+                                                                                 "Blue":  200
+                                                                             }
+                                                               },
+                                                               {
+                                                                   "Type":  "Box",
+                                                                   "Name":  "ledButtonGreen",
+                                                                   "X":  12,
+                                                                   "Y":  360,
+                                                                   "Width":  92,
+                                                                   "Height":  108,
+                                                                   "Color":  {
+                                                                                 "Red":  40,
+                                                                                 "Green":  52,
+                                                                                 "Blue":  84
+                                                                             },
+                                                                   "Mixins":  {
+                                                                                  "ClickListener":  true
+                                                                              }
+                                                               },
+                                                               {
+                                                                   "Type":  "Box",
+                                                                   "Name":  "ledButtonBlue",
+                                                                   "X":  114,
+                                                                   "Y":  360,
+                                                                   "Width":  92,
+                                                                   "Height":  108,
+                                                                   "Color":  {
+                                                                                 "Red":  40,
+                                                                                 "Green":  52,
+                                                                                 "Blue":  84
+                                                                             },
+                                                                   "Mixins":  {
+                                                                                  "ClickListener":  true
+                                                                              }
+                                                               },
+                                                               {
+                                                                   "Type":  "Box",
+                                                                   "Name":  "ledButtonRed",
+                                                                   "X":  216,
+                                                                   "Y":  360,
+                                                                   "Width":  92,
+                                                                   "Height":  108,
+                                                                   "Color":  {
+                                                                                 "Red":  40,
+                                                                                 "Green":  52,
+                                                                                 "Blue":  84
+                                                                             },
+                                                                   "Mixins":  {
+                                                                                  "ClickListener":  true
+                                                                              }
+                                                               },
+                                                               {
+                                                                   "Type":  "TextArea",
+                                                                   "Name":  "ledLabelGreen",
+                                                                   "X":  12,
+                                                                   "Y":  384,
+                                                                   "Width":  92,
+                                                                   "Height":  26,
+                                                                   "TextId":  "__SingleUse_LBLG",
+                                                                   "TextRotation":  "0",
+                                                                   "Color":  {
+                                                                                 "Red":  255,
+                                                                                 "Green":  255,
+                                                                                 "Blue":  255
+                                                                             }
+                                                               },
+                                                               {
+                                                                   "Type":  "TextArea",
+                                                                   "Name":  "ledLabelBlue",
+                                                                   "X":  114,
+                                                                   "Y":  384,
+                                                                   "Width":  92,
+                                                                   "Height":  26,
+                                                                   "TextId":  "__SingleUse_LBLB",
+                                                                   "TextRotation":  "0",
+                                                                   "Color":  {
+                                                                                 "Red":  255,
+                                                                                 "Green":  255,
+                                                                                 "Blue":  255
+                                                                             }
+                                                               },
+                                                               {
+                                                                   "Type":  "TextArea",
+                                                                   "Name":  "ledLabelRed",
+                                                                   "X":  216,
+                                                                   "Y":  384,
+                                                                   "Width":  92,
+                                                                   "Height":  26,
+                                                                   "TextId":  "__SingleUse_LBLR",
+                                                                   "TextRotation":  "0",
+                                                                   "Color":  {
+                                                                                 "Red":  255,
+                                                                                 "Green":  255,
+                                                                                 "Blue":  255
+                                                                             }
+                                                               },
+                                                               {
+                                                                   "Type":  "TextArea",
+                                                                   "Name":  "ledStateGreen",
+                                                                   "X":  12,
+                                                                   "Y":  420,
+                                                                   "Width":  92,
+                                                                   "Height":  26,
+                                                                   "TextId":  "__SingleUse_STG0",
+                                                                   "TextRotation":  "0",
+                                                                   "Color":  {
+                                                                                 "Red":  255,
+                                                                                 "Green":  255,
+                                                                                 "Blue":  255
+                                                                             },
+                                                                   "Wildcard1":  {
+                                                                                     "UseBuffer":  true,
+                                                                                     "BufferSize":  5
+                                                                                 }
+                                                               },
+                                                               {
+                                                                   "Type":  "TextArea",
+                                                                   "Name":  "ledStateBlue",
+                                                                   "X":  114,
+                                                                   "Y":  420,
+                                                                   "Width":  92,
+                                                                   "Height":  26,
+                                                                   "TextId":  "__SingleUse_STB0",
+                                                                   "TextRotation":  "0",
+                                                                   "Color":  {
+                                                                                 "Red":  255,
+                                                                                 "Green":  255,
+                                                                                 "Blue":  255
+                                                                             },
+                                                                   "Wildcard1":  {
+                                                                                     "UseBuffer":  true,
+                                                                                     "BufferSize":  5
+                                                                                 }
+                                                               },
+                                                               {
+                                                                   "Type":  "TextArea",
+                                                                   "Name":  "ledStateRed",
+                                                                   "X":  216,
+                                                                   "Y":  420,
+                                                                   "Width":  92,
+                                                                   "Height":  26,
+                                                                   "TextId":  "__SingleUse_STR0",
+                                                                   "TextRotation":  "0",
+                                                                   "Color":  {
+                                                                                 "Red":  255,
+                                                                                 "Green":  255,
+                                                                                 "Blue":  255
+                                                                             },
+                                                                   "Wildcard1":  {
+                                                                                     "UseBuffer":  true,
+                                                                                     "BufferSize":  5
+                                                                                 }
+                                                               }
+                                                           ],
+                                            "Interactions":  [
+
+                                                             ],
+                                            "CanvasBufferSize":  7200
+                                        }
+                                    ],
+                        "CustomContainerDefinitions":  [
+
+                                                       ],
+                        "Name":  "STM32U575ZI_NUCLEO_RVA35HI",
+                        "Resolution":  {
+                                           "Width":  320,
+                                           "Height":  480
+                                       },
+                        "SelectedColorDepth":  16,
+                        "StartupScreenName":  "Screen1",
+                        "SelectedStartupLanguage":  "GB",
+                        "TouchGfxPath":  "../Middlewares/ST/touchgfx",
+                        "UIPath":  ".",
+                        "AvailableColorDepths":  [
+                                                     16
+                                                 ],
+                        "AvailableLCDs":  {
+                                              "16":  "LCD16bpp"
+                                          },
+                        "AvailableSections":  [
+                                                  "ExtFlashSection",
+                                                  "IntFlashSection"
+                                              ],
+                        "AvailableResolutions":  [
+                                                     {
+                                                         "Width":  320,
+                                                         "Height":  480
+                                                     }
+                                                 ],
+                        "PhysicalButtons":  [
+                                                {
+                                                    "Key":  1,
+                                                    "Name":  "USER_BUTTON"
+                                                }
+                                            ],
+                        "FrameworkFeatures":  {
+                                                  "LCD16bpp":  {
+                                                                   "Id":  "LCD16bpp",
+                                                                   "IsEnabled":  true
+                                                               }
+                                              },
+                        "GenerateAssetsCommand":  "make -f simulator/gcc/Makefile assets -j8",
+                        "PostGenerateCommand":  "touchgfx update_project --project-file=simulator/msvs/Application.vcxproj",
+                        "PostGenerateTargetCommand":  "touchgfx update_project",
+                        "CompileSimulatorCommand":  "make -f simulator/gcc/Makefile -j8",
+                        "RunSimulatorCommand":  "build\\bin\\simulator.exe",
+                        "CompileTargetCommandOverride":  "make -f ../gcc/Makefile -j8",
+                        "FlashTargetCommandOverride":  "make -f ../gcc/Makefile flash",
+                        "FlashTargetIntCommandOverride":  "make -f ../gcc/Makefile intflash",
+                        "LandscapeSkinX":  0,
+                        "LandscapeSkinY":  0,
+                        "PortraitSkinX":  0,
+                        "PortraitSkinY":  0,
+                        "DisplayOrientation":  "Portrait",
+                        "Family":  "STM32U5",
+                        "SubFamily":  "STM32U575/585",
+                        "Toolchain":  "STM32CubeIDE",
+                        "Platform":  "m33",
+                        "ProjectFile":  "../STM32U575ZI_NUCLEO_RVA35HI.ioc",
+                        "OptionalComponentsRoot":  "../Middlewares/ST/touchgfx_components",
+                        "OptionalComponents":  [
+
+                                               ],
+                        "AdditionalFeatures":  [
+                                                   "CWRVector",
+                                                   "VectorFonts"
+                                               ]
+                    },
+    "Version":  "4.27.0"
+}

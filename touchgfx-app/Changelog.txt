@@ -1,0 +1,21 @@
+3.0.2
+- Update to STM32CubeMX 6.14.0
+- Update to TouchGFX 4.25.0
+- Convert to single framebuffer
+- Decrease FreeRTOS heap from 100 kB to 50 kB
+- Improve FMC display interface configuration
+
+3.0.1
+- Updated to STM32CubeMX 6.13.0
+- Updated to Firmware Package FW_U5 1.7.0
+
+3.0.0
+First released version
+- TouchGFX 4.24.0
+- STM32CubeMX 6.12.0
+- Firmware FW_U5 V1.6.0
+- X-CUBE-FREERTOS 1.0.0
+- support for STM32CubeIDE
+- support for EWARM
+- support for MDK-ARM
+- support for "Run target" in TouchGFX Designer
