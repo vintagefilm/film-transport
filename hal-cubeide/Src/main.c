@@ -1,8 +1,15 @@
-/* HAL blink for NUCLEO-U575ZI-Q: toggles LD1 (green, PC7) every 500 ms. */
+/* HAL blink for NUCLEO-U575ZI-Q: lights LD1 green, LD2 blue, LD3 red in turn, 1 s each. */
 #include "main.h"
 
 void SystemClock_Config(void);
 static void SystemPower_Config(void);
+
+static const struct { GPIO_TypeDef *port; uint16_t pin; } leds[] = {
+  { LD1_GPIO_PORT, LD1_PIN },
+  { LD2_GPIO_PORT, LD2_PIN },
+  { LD3_GPIO_PORT, LD3_PIN },
+};
+#define NUM_LEDS (sizeof leds / sizeof leds[0])
 
 int main(void)
 {
@@ -13,19 +20,32 @@ int main(void)
   if (HAL_ICACHE_ConfigAssociativityMode(ICACHE_1WAY) != HAL_OK) Error_Handler();
   if (HAL_ICACHE_Enable() != HAL_OK) Error_Handler();
 
+  /* Port G (LD3) is powered from VDDIO2, which is off after reset. */
+  __HAL_RCC_PWR_CLK_ENABLE();
+  HAL_PWREx_EnableVddIO2();
+
+  __HAL_RCC_GPIOB_CLK_ENABLE();
   __HAL_RCC_GPIOC_CLK_ENABLE();
+  __HAL_RCC_GPIOG_CLK_ENABLE();
 
   GPIO_InitTypeDef gpio = {0};
-  gpio.Pin   = LD1_PIN;
   gpio.Mode  = GPIO_MODE_OUTPUT_PP;
   gpio.Pull  = GPIO_NOPULL;
   gpio.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(LD1_GPIO_PORT, &gpio);
+  for (unsigned i = 0; i < NUM_LEDS; i++)
+  {
+    HAL_GPIO_WritePin(leds[i].port, leds[i].pin, GPIO_PIN_RESET);
+    gpio.Pin = leds[i].pin;
+    HAL_GPIO_Init(leds[i].port, &gpio);
+  }
 
+  unsigned cur = 0;
   while (1)
   {
-    HAL_GPIO_TogglePin(LD1_GPIO_PORT, LD1_PIN);
-    HAL_Delay(500);
+    HAL_GPIO_WritePin(leds[cur].port, leds[cur].pin, GPIO_PIN_SET);
+    HAL_Delay(1000);
+    HAL_GPIO_WritePin(leds[cur].port, leds[cur].pin, GPIO_PIN_RESET);
+    cur = (cur + 1) % NUM_LEDS;
   }
 }
 
