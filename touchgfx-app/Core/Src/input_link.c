@@ -6,6 +6,7 @@
 volatile input_link_t input_link;
 
 static I2C_HandleTypeDef hi2c3;
+static void i2c3_init(void);
 
 /* seesaw registers */
 #define SS_STATUS        0x00
@@ -107,6 +108,7 @@ static int neo_show(uint8_t addr, const volatile uint32_t *rgb, uint8_t count)
     d[4 + 3 * i] = (uint8_t)c;           /* B */
   }
   if (ss_write(addr, SS_NEOPIXEL, SS_NEO_BUF, d, (uint8_t)(2 + 3 * count))) return -1;
+  osDelay(1);
   return ss_write(addr, SS_NEOPIXEL, SS_NEO_SHOW, 0, 0);
 }
 
@@ -130,10 +132,41 @@ static void bus_scan(void)
     }
   }
   input_link.scan_count = n;
+  if (n == 0)
+  {
+    /* nothing answers: free the bus and start the peripheral again */
+    HAL_I2C_DeInit(&hi2c3);
+    i2c3_init();
+  }
+}
+
+/* A reset in the middle of a transfer can leave a board holding SDA low.
+ * Clock SCL by hand until it lets go, then send a STOP. */
+static void bus_recover(void)
+{
+  GPIO_InitTypeDef gpio = {0};
+  __HAL_RCC_GPIOC_CLK_ENABLE();
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0 | GPIO_PIN_1, GPIO_PIN_SET);
+  gpio.Pin = GPIO_PIN_0 | GPIO_PIN_1;
+  gpio.Mode = GPIO_MODE_OUTPUT_OD;
+  gpio.Pull = GPIO_PULLUP;
+  gpio.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOC, &gpio);
+  for (int i = 0; i < 18; i++)
+  {
+    HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_0);   /* SCL */
+    for (volatile int d = 0; d < 400; d++) {}
+  }
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_1, GPIO_PIN_RESET);   /* SDA low ... */
+  for (volatile int d = 0; d < 400; d++) {}
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_1, GPIO_PIN_SET);     /* ... then high while SCL is high: STOP */
+  for (volatile int d = 0; d < 400; d++) {}
 }
 
 static void i2c3_init(void)
 {
+  bus_recover();
   RCC_PeriphCLKInitTypeDef clk = {0};
   GPIO_InitTypeDef gpio = {0};
 

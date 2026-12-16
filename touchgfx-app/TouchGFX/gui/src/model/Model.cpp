@@ -190,15 +190,15 @@ void Model::pushNeoPixels()
     uint32_t hueRgb = hueToRgb(hueDeg);
     for (uint8_t i = 0; i < 3; i++)
     {
-        input_link.key_rgb[i] = isLedOn(i) ? dim(ledRgb[i], 1) : dim(ledRgb[i], 4);
+        input_link.key_rgb[i] = isLedOn(i) ? ledRgb[i] : dim(ledRgb[i], 3);
     }
-    input_link.key_rgb[3] = dim(hueRgb, 1);
+    input_link.key_rgb[3] = hueRgb;
     /* a key glows white while it is held down */
     for (uint8_t i = 0; i < 4; i++)
     {
         if (heldKeys & (1u << i))
         {
-            input_link.key_rgb[i] = 0x707070u;
+            input_link.key_rgb[i] = 0xFFFFFFu;
         }
     }
     input_link.dial_rgb[0] = dim(hueRgb, 2);
