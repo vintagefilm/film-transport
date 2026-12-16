@@ -10,6 +10,12 @@ startup file, a linker script and a Makefile.
 |---|---|---|
 | `/` | bare-metal, registers only (~240 bytes) | `blink.bin` |
 | `hal/` | ST STM32CubeU5 HAL (`HAL_GPIO_TogglePin`, `HAL_Delay`) | `blink-hal.bin` |
+| `hal-cubeide/` | HAL, 160 MHz clock, built with STM32CubeIDE's GCC and **verified on the board** | `blink-hal-cubeide.bin` |
+
+`hal-cubeide/` on Windows: `build.ps1` builds against the local STM32Cube
+repository (`STM32Cube_FW_U5_V1.7.0`), and `flash-and-verify.ps1` flashes over
+the ST-LINK with STM32_Programmer_CLI, then reads GPIOC->ODR to show PC7
+toggling every 0.5 s.
 
 The HAL, CMSIS device and CMSIS core files are git submodules pinned to ST's
 releases (HAL v1.6.3, CMSIS device v1.4.3). Clone with
