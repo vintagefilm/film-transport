@@ -34,6 +34,9 @@ static void i2c3_init(void);
 #define DIAL_SW     (1u << 24)     /* encoder push switch */
 #define DIAL_NEO_PIN 6
 
+/* +1 or -1 per dial: which way turning clockwise counts. Flip one to reverse it. */
+static const int8_t DIAL_DIR[2] = { +1, +1 };
+
 /* A transfer failed. A missing board just NACKs; if the bus is left busy,
  * free it and start the peripheral again. */
 static void i2c_failed(void)
@@ -313,7 +316,7 @@ static void input_task(void *arg)
           ss_read32(dial_addr[i], SS_GPIO, SS_GPIO_BULK, &bulk) == 0)
       {
         /* This board's encoder counts the other way round, so negate. */
-        input_link.dial_pos[i] -= (int32_t)raw - last_raw[i];
+        input_link.dial_pos[i] += DIAL_DIR[i] * ((int32_t)raw - last_raw[i]);
         last_raw[i] = (int32_t)raw;
         input_link.dial_raw[i] = (int32_t)raw;
         input_link.dial_bulk[i] = bulk;
