@@ -4,6 +4,19 @@ Minimal bare-metal LED blink for the **NUCLEO-U575ZI-Q** (STM32U575, Cortex-M33)
 Blinks the green LED **LD1 (PC7)** at 1 Hz. No HAL, no CubeMX: one C file, a
 startup file, a linker script and a Makefile.
 
+## Two versions
+
+| Folder | What | Output |
+|---|---|---|
+| `/` | bare-metal, registers only (~240 bytes) | `blink.bin` |
+| `hal/` | ST STM32CubeU5 HAL (`HAL_GPIO_TogglePin`, `HAL_Delay`) | `blink-hal.bin` |
+
+The HAL, CMSIS device and CMSIS core files are git submodules pinned to ST's
+releases (HAL v1.6.3, CMSIS device v1.4.3). Clone with
+`git clone --recursive`, or run `git submodule update --init`.
+
+Both blink LD1 green at 1 Hz. Flash whichever you like the same way.
+
 ## Get the firmware
 
 Every push to `main` is built by GitHub Actions. Download `blink.bin` from the
@@ -25,7 +38,8 @@ pick this folder and the *MCU ARM GCC* toolchain. Build, then debug with an
 ## Build locally
 
 ```sh
-make            # needs arm-none-eabi-gcc
+make            # bare-metal, needs arm-none-eabi-gcc
+make -C hal     # HAL version
 ```
 
 ## Retarget

@@ -13,10 +13,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Install ARM toolchain
         run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi
-      - name: Build
+      - name: Build bare-metal
         run: make
+      - name: Build HAL version
+        run: make -C hal
       - uses: actions/upload-artifact@v4
         with:
           name: blink-nucleo-u575zi-q
@@ -24,6 +28,9 @@ jobs:
             build/blink.bin
             build/blink.hex
             build/blink.elf
+            hal/build/blink-hal.bin
+            hal/build/blink-hal.hex
+            hal/build/blink-hal.elf
       - name: Publish "latest" release
         if: github.ref == 'refs/heads/main'
         env:
@@ -31,4 +38,5 @@ jobs:
         run: |
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest build/blink.bin build/blink.hex build/blink.elf \
+            hal/build/blink-hal.bin hal/build/blink-hal.hex hal/build/blink-hal.elf \
             --title "Latest build (${GITHUB_SHA::7})" --notes "Built from ${GITHUB_SHA}" --target "${GITHUB_SHA}"
