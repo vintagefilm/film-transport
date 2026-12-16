@@ -5,15 +5,35 @@
 
 class ModelListener;
 
-/* Holds the board state the UI shows:
- *  - live PC data (from pc_link, filled by the USART1 interrupt)
- *  - the three user LEDs
- *  - the controls from the I2C NeoKey and the two rotary encoders (from input_link,
- *    filled by the input task): HUE (dial A), ZOOM (dial B) and the colour MODE (key 4) */
+/* The transport control panel.
+ *
+ * Inputs:  the four NeoKey keys, the two encoders (dial A framing, dial B
+ *          exposure) and the touch buttons on the screen.
+ * Output:  machine_link (transport, framing, exposure, steps), which the link
+ *          task sends to the machine.
+ * Back:    telemetry from the machine (frame count, fps, indicator flags). */
 class Model
 {
 public:
-    static const uint8_t MODE_COUNT = 4;
+    /* Everything a key or a touch button can do. */
+    enum Action
+    {
+        ACT_NONE = 0,
+        ACT_STOP,
+        ACT_PLAY_PAUSE,   /* moving -> pause, otherwise play in the last direction */
+        ACT_PLAY_FWD,
+        ACT_PLAY_REV,
+        ACT_FAST_FWD,
+        ACT_FAST_REV,
+        ACT_STEP_FWD,     /* one frame forward (pauses first if moving) */
+        ACT_STEP_REV,
+        ACT_FWD,          /* moving -> play forward, otherwise step one frame forward */
+        ACT_REV,          /* moving -> play reverse, otherwise step one frame back */
+        ACT_COUNT
+    };
+
+    static const int16_t FRAMING_LIMIT = 500;
+    static const uint16_t EXPOSURE_MAX = 1000;
 
     Model();
 
@@ -23,37 +43,41 @@ public:
     }
 
     void tick();
+    void doAction(uint8_t action);
 
-    void toggleLed(uint8_t index);
-    void nextMode();
-    bool isLedOn(uint8_t index) const { return (leds >> index) & 1u; }
-    uint8_t ledMask() const { return leds; }
-    uint16_t hue() const { return hueDeg; }
-    uint8_t zoom() const { return zoomPct; }
-    uint8_t mode() const { return modeIndex; }
-    bool rainbow() const { return rainbowOn; }
+    uint8_t transport() const { return transportState; }
+    int16_t framing() const { return framingPos; }
+    uint16_t exposure() const { return exposureLevel; }
     uint8_t inputsPresent() const { return present; }
+    bool machineAlive() const { return linkAlive; }
 
-    /* 0..359 degrees to 0xRRGGBB at full saturation and brightness */
-    static uint32_t hueToRgb(uint16_t hue);
+    static bool isMoving(uint8_t transport);
 
 protected:
+    void setTransport(uint8_t t);
+    void step(int8_t frames);
     void controlsChanged();
+    void readKeys(uint32_t now);
+    void readDials();
+    void readMachine(uint32_t now);
     void pushNeoPixels();
 
     ModelListener* modelListener;
-    uint8_t leds;
-    uint32_t lastLines;
-    bool linkAlive;
 
-    uint16_t hueDeg;
-    uint8_t zoomPct;
-    uint8_t modeIndex;
-    bool rainbowOn;
+    uint8_t transportState;
+    int8_t direction;       /* +1 forward, -1 reverse: what PLAY resumes */
+    int16_t framingPos;
+    uint16_t exposureLevel;
+
     uint8_t present;
-    int32_t lastDialPos[2];
     bool started;
+    int32_t lastDialPos[2];
     uint8_t heldKeys;
+    uint8_t holdPending;    /* keys pressed whose tap/hold is not decided yet */
+    uint32_t keyDownTick[8];
+
+    bool linkAlive;
+    uint32_t lastTelemetry;
 };
 
 #endif // MODEL_HPP

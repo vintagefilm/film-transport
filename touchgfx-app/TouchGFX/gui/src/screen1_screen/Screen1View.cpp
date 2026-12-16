@@ -3,58 +3,89 @@
 #include <touchgfx/Unicode.hpp>
 #include <touchgfx/canvas_widget_renderer/CanvasWidgetRenderer.hpp>
 
+#include "machine_link.h"
+
 namespace
 {
-const uint16_t RAM_BAR_WIDTH = 296;
-const int16_t DIAL_RADIUS = 52;
-const int16_t DIAL_LINE = 10;
-const int16_t DIAL_START = -135;   /* degrees, 0 = up, clockwise */
-const int16_t DIAL_SWEEP = 270;
+const int16_t DIAL_RADIUS = 42;
+const int16_t DIAL_LINE = 8;
+const int16_t DIAL_HALF = 135;     /* the track runs from -135 to +135 degrees, 0 = up */
+const int16_t DIAL_A_X = 78;
+const int16_t DIAL_B_X = 402;
+const int16_t DIAL_Y = 194;
 
 /* The dials need more canvas memory than the designer's default. */
 uint8_t bigCanvasBuffer[12000];
 
-struct Theme
-{
-    uint8_t bg[3];
-    uint8_t panel[3];
-    uint8_t tile[3];
+/* Touch buttons, left to right. */
+const uint8_t BUTTON_ACTION[Screen1View::BUTTON_COUNT] = {
+    Model::ACT_FAST_REV, Model::ACT_STEP_REV, Model::ACT_PLAY_REV, Model::ACT_STOP,
+    Model::ACT_PLAY_PAUSE, Model::ACT_STEP_FWD, Model::ACT_FAST_FWD
 };
+const char* const BUTTON_TEXT[Screen1View::BUTTON_COUNT] = { "<<", "<|", "<", "STOP", ">", "|>", ">>" };
+const uint8_t STEP_REV_BUTTON = 1;
+const uint8_t STEP_FWD_BUTTON = 5;
+const uint8_t NO_BUTTON = 0xFF;
 
-/* MODE key cycles these: navy, forest, plum, ember */
-const Theme THEMES[4] = {
-    { { 16, 24, 48 }, { 24, 36, 68 }, { 40, 52, 84 } },
-    { { 8, 30, 22 },  { 16, 48, 36 }, { 30, 72, 54 } },
-    { { 34, 12, 40 }, { 54, 22, 62 }, { 80, 40, 90 } },
-    { { 40, 18, 8 },  { 64, 32, 16 }, { 96, 54, 30 } },
-};
-
-touchgfx::colortype rgb(const uint8_t c[3])
+touchgfx::colortype rgb(uint8_t r, uint8_t g, uint8_t b)
 {
-    return touchgfx::Color::getColorFromRGB(c[0], c[1], c[2]);
+    return touchgfx::Color::getColorFromRGB(r, g, b);
 }
 
-touchgfx::colortype onColor(uint8_t index)
+touchgfx::colortype stateColor(uint8_t t)
 {
-    switch (index)
+    switch (t)
     {
-    case 0:
-        return touchgfx::Color::getColorFromRGB(0, 170, 80);   /* LD1 green */
-    case 1:
-        return touchgfx::Color::getColorFromRGB(30, 110, 255); /* LD2 blue  */
+    case TRANSPORT_STOP:
+        return rgb(220, 70, 70);
+    case TRANSPORT_PAUSE:
+        return rgb(240, 180, 40);
+    case TRANSPORT_PLAY:
+        return rgb(60, 200, 100);
     default:
-        return touchgfx::Color::getColorFromRGB(220, 40, 40);  /* LD3 red   */
+        return rgb(60, 140, 255);   /* reverse and fast */
     }
 }
 
-touchgfx::colortype hueColor(uint16_t hue)
+const char* stateName(uint8_t t)
 {
-    uint32_t c = Model::hueToRgb(hue);
-    return touchgfx::Color::getColorFromRGB((uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
+    switch (t)
+    {
+    case TRANSPORT_STOP:     return "STOP";
+    case TRANSPORT_PAUSE:    return "PAUSE";
+    case TRANSPORT_PLAY:     return "PLAY >";
+    case TRANSPORT_PLAY_REV: return "< PLAY REVERSE";
+    case TRANSPORT_FAST_FWD: return "FAST FORWARD >>";
+    case TRANSPORT_FAST_REV: return "<< FAST REVERSE";
+    default:                 return "?";
+    }
+}
+
+/* Which button shows the current transport state. */
+uint8_t activeButton(uint8_t t)
+{
+    switch (t)
+    {
+    case TRANSPORT_FAST_REV: return 0;
+    case TRANSPORT_PLAY_REV: return 2;
+    case TRANSPORT_STOP:     return 3;
+    case TRANSPORT_PLAY:
+    case TRANSPORT_PAUSE:    return 4;
+    case TRANSPORT_FAST_FWD: return 6;
+    default:                 return NO_BUTTON;
+    }
+}
+
+void setText(touchgfx::Unicode::UnicodeChar* buf, uint16_t size, const char* s)
+{
+    touchgfx::Unicode::strncpy(buf, s, size);
+    buf[size - 1] = 0;
 }
 }
 
-Screen1View::Screen1View() : ledMask(0), modeIndex(0)
+Screen1View::Screen1View()
+    : transport(TRANSPORT_STOP), machineTransport(0xFF), lastStep(0), linkAlive(false),
+      flashButton(NO_BUTTON), flashTicks(0)
 {
 }
 
@@ -63,15 +94,52 @@ void Screen1View::setupScreen()
     Screen1ViewBase::setupScreen();
     touchgfx::CanvasWidgetRenderer::setupBuffer(bigCanvasBuffer, sizeof(bigCanvasBuffer));
 
-    Unicode::strncpy(clockTextBuffer, "--:--:--", CLOCKTEXT_SIZE);
-    Unicode::strncpy(cpuTextBuffer, "--", CPUTEXT_SIZE);
-    Unicode::strncpy(ramTextBuffer, "--", RAMTEXT_SIZE);
-    Unicode::strncpy(statusTextBuffer, "WAITING", STATUSTEXT_SIZE);
-    Unicode::strncpy(ledHeadingBuffer, "LOOKING FOR KEYS", LEDHEADING_SIZE);
-    cpuGraph.clear();
+    buttons[0] = &button0;
+    buttons[1] = &button1;
+    buttons[2] = &button2;
+    buttons[3] = &button3;
+    buttons[4] = &button4;
+    buttons[5] = &button5;
+    buttons[6] = &button6;
+    buttonLabels[0] = &buttonLabel0;
+    buttonLabels[1] = &buttonLabel1;
+    buttonLabels[2] = &buttonLabel2;
+    buttonLabels[3] = &buttonLabel3;
+    buttonLabels[4] = &buttonLabel4;
+    buttonLabels[5] = &buttonLabel5;
+    buttonLabels[6] = &buttonLabel6;
+    buttonBuffers[0] = buttonLabel0Buffer;
+    buttonBuffers[1] = buttonLabel1Buffer;
+    buttonBuffers[2] = buttonLabel2Buffer;
+    buttonBuffers[3] = buttonLabel3Buffer;
+    buttonBuffers[4] = buttonLabel4Buffer;
+    buttonBuffers[5] = buttonLabel5Buffer;
+    buttonBuffers[6] = buttonLabel6Buffer;
+    for (uint8_t i = 0; i < BUTTON_COUNT; i++)
+    {
+        setText(buttonBuffers[i], BUTTONLABEL0_SIZE, BUTTON_TEXT[i]);
+    }
 
-    setupDial(dialA, 84, 300);
-    setupDial(dialB, 236, 300);
+    setText(frameTextBuffer, FRAMETEXT_SIZE, "-------");
+    setText(infoTextBuffer, INFOTEXT_SIZE, "WAITING FOR THE MACHINE");
+    setText(statusTextBuffer, STATUSTEXT_SIZE, "NO MACHINE");
+    setText(inputTextBuffer, INPUTTEXT_SIZE, "LOOKING FOR KEYS");
+
+    /* indicator lamps: two rows of four, filled from the machine's flags */
+    for (uint8_t i = 0; i < LAMP_COUNT; i++)
+    {
+        lamps[i].setPosition(156 + (i % 4) * 44, 180 + (i / 4) * 28, 38, 20);
+        lamps[i].setColor(rgb(40, 48, 66));
+        add(lamps[i]);
+    }
+
+    setupDial(dialA, DIAL_A_X, DIAL_Y);
+    setupDial(dialB, DIAL_B_X, DIAL_Y);
+    /* the value texts sit inside the dials, so draw them on top */
+    remove(dialValueA);
+    remove(dialValueB);
+    add(dialValueA);
+    add(dialValueB);
 }
 
 void Screen1View::tearDownScreen()
@@ -88,9 +156,9 @@ void Screen1View::setupDial(Dial& d, int16_t centerX, int16_t centerY)
     d.track.setCenter(c, c);
     d.track.setRadius(DIAL_RADIUS);
     d.track.setLineWidth(DIAL_LINE);
-    d.track.setArc(DIAL_START, DIAL_START + DIAL_SWEEP);
+    d.track.setArc(-DIAL_HALF, DIAL_HALF);
     d.track.setCapPrecision(10);
-    d.trackPainter.setColor(touchgfx::Color::getColorFromRGB(50, 60, 90));
+    d.trackPainter.setColor(rgb(44, 54, 80));
     d.track.setPainter(d.trackPainter);
     add(d.track);
 
@@ -98,26 +166,21 @@ void Screen1View::setupDial(Dial& d, int16_t centerX, int16_t centerY)
     d.arc.setCenter(c, c);
     d.arc.setRadius(DIAL_RADIUS);
     d.arc.setLineWidth(DIAL_LINE);
-    d.arc.setArc(DIAL_START, DIAL_START);
+    d.arc.setArc(-1, 1);
     d.arc.setCapPrecision(10);
-    d.arcPainter.setColor(touchgfx::Color::getColorFromRGB(255, 255, 255));
+    d.arcPainter.setColor(rgb(255, 255, 255));
     d.arc.setPainter(d.arcPainter);
     add(d.arc);
 }
 
-void Screen1View::setDial(Dial& d, uint16_t permille, touchgfx::colortype color)
+void Screen1View::setDialArc(Dial& d, int16_t from, int16_t to, touchgfx::colortype color)
 {
-    if (permille > 1000)
+    if (to - from < 2)
     {
-        permille = 1000;
-    }
-    int16_t end = (int16_t)(DIAL_START + (int32_t)DIAL_SWEEP * permille / 1000);
-    if (end == DIAL_START)
-    {
-        end = DIAL_START + 1;   /* keep a dot visible at zero */
+        to = from + 2;   /* keep a dot visible */
     }
     d.arc.invalidate();
-    d.arc.setArc(DIAL_START, end);
+    d.arc.setArc(from, to);
     d.arcPainter.setColor(color);
     d.arc.invalidate();
 }
@@ -129,74 +192,104 @@ void Screen1View::handleClickEvent(const ClickEvent& evt)
     {
         return;
     }
-    for (uint8_t i = 0; i < 4; i++)
+    for (uint8_t i = 0; i < BUTTON_COUNT; i++)
     {
-        if (tile(i)->getRect().intersect(evt.getX(), evt.getY()))
+        if (buttons[i]->getRect().intersect(evt.getX(), evt.getY()))
         {
-            presenter->tilePressed(i);
+            presenter->buttonPressed(BUTTON_ACTION[i]);
             return;
         }
     }
 }
 
-void Screen1View::showPcStats(uint8_t cpu, uint8_t ram, uint8_t hh, uint8_t mm, uint8_t ss)
+void Screen1View::handleTickEvent()
 {
-    Unicode::snprintf(clockTextBuffer, CLOCKTEXT_SIZE, "%02d:%02d:%02d", hh, mm, ss);
-    clockText.invalidate();
-    Unicode::snprintf(cpuTextBuffer, CPUTEXT_SIZE, "%d", cpu);
-    cpuText.invalidate();
-    cpuGraph.addDataPoint((int)cpu);
-    Unicode::snprintf(ramTextBuffer, RAMTEXT_SIZE, "%d", ram);
-    ramText.invalidate();
-    ramBar.invalidate();
-    ramBar.setWidth((int16_t)(RAM_BAR_WIDTH * ram / 100));
-    ramBar.invalidate();
-}
-
-void Screen1View::showLinkStatus(bool alive)
-{
-    Unicode::strncpy(statusTextBuffer, alive ? "LIVE" : "NO DATA", STATUSTEXT_SIZE);
-    statusText.setColor(alive ? touchgfx::Color::getColorFromRGB(80, 220, 120)
-                              : touchgfx::Color::getColorFromRGB(255, 200, 0));
-    statusText.invalidate();
-}
-
-void Screen1View::showLeds(uint8_t mask)
-{
-    ledMask = mask;
-    const Theme& t = THEMES[modeIndex];
-    for (uint8_t i = 0; i < 3; i++)
+    if (flashTicks && --flashTicks == 0)
     {
-        bool on = (mask >> i) & 1u;
-        tile(i)->setColor(on ? onColor(i) : rgb(t.tile));
-        tile(i)->invalidate();
-        Unicode::strncpy(ledStateBuffer(i), on ? "ON" : "OFF", LEDSTATEGREEN_SIZE);
-        ledState(i)->invalidate();
+        flashButton = NO_BUTTON;
+        paintButtons();
     }
 }
 
-void Screen1View::showControls(uint16_t hue, uint8_t zoom, uint8_t mode, bool rainbow)
+void Screen1View::showTransport(uint8_t t, int8_t step)
 {
-    touchgfx::colortype accent = hueColor(hue);
-
-    /* Dial A: hue. Its colour runs through the graph, the CPU text and the MODE tile. */
-    setDial(dialA, (uint16_t)(hue * 1000u / 359u), accent);
-    if (rainbow)
+    transport = t;
+    lastStep = step;
+    if (step)
     {
-        Unicode::strncpy(dialValueABuffer, "AUTO", DIALVALUEA_SIZE);
+        flashButton = step > 0 ? STEP_FWD_BUTTON : STEP_REV_BUTTON;
+        flashTicks = 12;   /* about 0.2 s */
+    }
+    /* the PLAY button turns into PAUSE while the film moves */
+    setText(buttonBuffers[4], BUTTONLABEL4_SIZE, Model::isMoving(t) ? "||" : ">");
+    buttonLabels[4]->invalidate();
+    paintButtons();
+    showState();
+}
+
+void Screen1View::paintButtons()
+{
+    uint8_t active = activeButton(transport);
+    for (uint8_t i = 0; i < BUTTON_COUNT; i++)
+    {
+        touchgfx::colortype c = rgb(40, 48, 66);
+        if (i == active)
+        {
+            c = stateColor(transport);
+        }
+        if (i == flashButton)
+        {
+            c = rgb(200, 200, 220);
+        }
+        buttons[i]->setColor(c);
+        buttons[i]->invalidate();
+    }
+}
+
+void Screen1View::showState()
+{
+    if (lastStep)
+    {
+        Unicode::snprintf(stateTextBuffer, STATETEXT_SIZE, lastStep > 0 ? "STEP +%d" : "STEP %d", lastStep);
     }
     else
     {
-        Unicode::snprintf(dialValueABuffer, DIALVALUEA_SIZE, "%d", hue);
+        setText(stateTextBuffer, STATETEXT_SIZE, stateName(transport));
+    }
+    /* full colour once the machine reports the same state, grey until then */
+    bool confirmed = linkAlive && machineTransport == transport;
+    stateText.setColor(confirmed || lastStep ? stateColor(transport) : rgb(120, 128, 144));
+    stateText.invalidate();
+}
+
+void Screen1View::showControls(int16_t framing, uint16_t exposure)
+{
+    /* Dial A: framing, centred at the top, up to the right, down to the left */
+    int16_t angle = (int16_t)((int32_t)framing * DIAL_HALF / Model::FRAMING_LIMIT);
+    touchgfx::colortype cyan = rgb(40, 210, 230);
+    if (angle >= 0)
+    {
+        setDialArc(dialA, -1, angle + 1, cyan);
+    }
+    else
+    {
+        setDialArc(dialA, angle - 1, 1, cyan);
+    }
+    if (framing > 0)
+    {
+        Unicode::snprintf(dialValueABuffer, DIALVALUEA_SIZE, "+%d", framing);
+    }
+    else
+    {
+        Unicode::snprintf(dialValueABuffer, DIALVALUEA_SIZE, "%d", framing);
     }
     dialValueA.invalidate();
-    cpuGraphLine1Painter.setColor(accent);
-    cpuText.setColor(accent);
-    cpuText.invalidate();
 
-    /* Dial B: zoom of the CPU graph (full scale = zoom %) */
-    setDial(dialB, (uint16_t)((zoom - 10) * 1000u / 90u), touchgfx::Color::getColorFromRGB(255, 160, 60));
-    Unicode::snprintf(dialValueBBuffer, DIALVALUEB_SIZE, "%d", zoom);
+    /* Dial B: exposure, 0 at the left end to 100 % at the right end */
+    int16_t end = (int16_t)(-DIAL_HALF + (int32_t)2 * DIAL_HALF * exposure / Model::EXPOSURE_MAX);
+    uint8_t warm = (uint8_t)(90 + 165u * exposure / Model::EXPOSURE_MAX);
+    setDialArc(dialB, -DIAL_HALF, end, rgb(warm, (uint8_t)(warm * 3 / 4), 60));
+    Unicode::snprintf(dialValueBBuffer, DIALVALUEB_SIZE, "%d.%d", exposure / 10, exposure % 10);
     uint16_t n = Unicode::strlen(dialValueBBuffer);
     if (n + 1 < DIALVALUEB_SIZE)
     {
@@ -204,68 +297,76 @@ void Screen1View::showControls(uint16_t hue, uint8_t zoom, uint8_t mode, bool ra
         dialValueBBuffer[n + 1] = 0;
     }
     dialValueB.invalidate();
-    cpuGraph.setGraphRangeY(0, zoom);
-    cpuGraphMajorYAxisGrid.setInterval(zoom / 4 > 0 ? zoom / 4 : 1);
-    cpuGraph.invalidate();
-
-    /* MODE key: colour theme */
-    if (mode >= Model::MODE_COUNT)
-    {
-        mode = 0;
-    }
-    if (mode != modeIndex)
-    {
-        modeIndex = mode;
-        const Theme& t = THEMES[mode];
-        background.setColor(rgb(t.bg));
-        graphBackground.setColor(rgb(t.panel));
-        ramBarBackground.setColor(rgb(t.panel));
-        background.invalidate();
-        showLeds(ledMask);
-    }
-    ledButtonMode.setColor(touchgfx::Color::getColorFromRGB(
-        (uint8_t)(Model::hueToRgb(hue) >> 17), (uint8_t)(Model::hueToRgb(hue) >> 9 & 0x7F), (uint8_t)((Model::hueToRgb(hue) & 0xFF) >> 1)));
-    ledButtonMode.invalidate();
-    Unicode::snprintf(ledStateModeBuffer, LEDSTATEMODE_SIZE, "%d", mode + 1);
-    ledStateMode.invalidate();
 }
 
 void Screen1View::showInputs(uint8_t present)
 {
-    const char* keys = (present & 0x01u) ? "OK" : "--";
-    const char* a = (present & 0x02u) ? "OK" : "--";
-    const char* b = (present & 0x04u) ? "OK" : "--";
-    Unicode::UnicodeChar k[3], ua[3], ub[3];
-    Unicode::strncpy(k, keys, 3);
-    Unicode::strncpy(ua, a, 3);
-    Unicode::strncpy(ub, b, 3);
-    Unicode::snprintf(ledHeadingBuffer, LEDHEADING_SIZE, "KEYS %s   DIALS %s %s", k, ua, ub);
-    ledHeading.setColor(present == 0x07u ? touchgfx::Color::getColorFromRGB(80, 220, 120)
-                                          : touchgfx::Color::getColorFromRGB(170, 180, 200));
-    ledHeading.invalidate();
+    Unicode::UnicodeChar k[3], a[3], b[3];
+    Unicode::strncpy(k, (present & 0x01u) ? "OK" : "--", 3);
+    Unicode::strncpy(a, (present & 0x02u) ? "OK" : "--", 3);
+    Unicode::strncpy(b, (present & 0x04u) ? "OK" : "--", 3);
+    Unicode::snprintf(inputTextBuffer, INPUTTEXT_SIZE, "K:%s A:%s B:%s", k, a, b);
+    inputText.setColor(present == 0x07u ? rgb(80, 200, 120) : rgb(240, 180, 40));
+    inputText.invalidate();
 }
 
-touchgfx::Box* Screen1View::tile(uint8_t index)
+void Screen1View::showMachineLink(bool alive)
 {
-    switch (index)
+    linkAlive = alive;
+    setText(statusTextBuffer, STATUSTEXT_SIZE, alive ? "MACHINE OK" : "NO MACHINE");
+    statusText.setColor(alive ? rgb(80, 220, 120) : rgb(255, 200, 0));
+    statusText.invalidate();
+    if (!alive)
     {
-    case 0:
-        return &ledButtonGreen;
-    case 1:
-        return &ledButtonBlue;
-    case 2:
-        return &ledButtonRed;
-    default:
-        return &ledButtonMode;
+        setText(infoTextBuffer, INFOTEXT_SIZE, "WAITING FOR THE MACHINE");
+        infoText.invalidate();
     }
+    showState();
 }
 
-touchgfx::TextAreaWithOneWildcard* Screen1View::ledState(uint8_t index)
+void Screen1View::showTelemetry(int32_t frame, uint16_t fpsX100, uint16_t flags, uint8_t mt)
 {
-    return index == 0 ? &ledStateGreen : index == 1 ? &ledStateBlue : &ledStateRed;
-}
+    if (machine_link.telemetry_count == 0)
+    {
+        return;   /* nothing heard yet */
+    }
+    if (frame >= 0)
+    {
+        Unicode::snprintf(frameTextBuffer, FRAMETEXT_SIZE, "%07d", (int)frame);
+    }
+    else
+    {
+        Unicode::snprintf(frameTextBuffer, FRAMETEXT_SIZE, "-%06d", (int)-frame);
+    }
+    frameText.invalidate();
 
-touchgfx::Unicode::UnicodeChar* Screen1View::ledStateBuffer(uint8_t index)
-{
-    return index == 0 ? ledStateGreenBuffer : index == 1 ? ledStateBlueBuffer : ledStateRedBuffer;
+    /* timecode from the frame count at the nominal (whole) frame rate */
+    int fps = (fpsX100 + 50) / 100;
+    if (fps > 0)
+    {
+        int32_t f = frame < 0 ? -frame : frame;
+        int ff = (int)(f % fps);
+        int32_t secs = f / fps;
+        Unicode::snprintf(infoTextBuffer, INFOTEXT_SIZE,
+                          frame < 0 ? "%d.%02d FPS   TC -%02d:%02d:%02d:%02d" : "%d.%02d FPS   TC %02d:%02d:%02d:%02d",
+                          fpsX100 / 100, fpsX100 % 100,
+                          (int)(secs / 3600), (int)(secs / 60 % 60), (int)(secs % 60), ff);
+    }
+    else
+    {
+        setText(infoTextBuffer, INFOTEXT_SIZE, "0.00 FPS");
+    }
+    infoText.invalidate();
+
+    for (uint8_t i = 0; i < LAMP_COUNT; i++)
+    {
+        lamps[i].setColor((flags >> i) & 1u ? rgb(255, 176, 32) : rgb(40, 48, 66));
+        lamps[i].invalidate();
+    }
+
+    if (mt != machineTransport)
+    {
+        machineTransport = mt;
+        showState();
+    }
 }

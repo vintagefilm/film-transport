@@ -3,23 +3,28 @@
 
 #include <gui_generated/screen1_screen/Screen1ViewBase.hpp>
 #include <gui/screen1_screen/Screen1Presenter.hpp>
+#include <touchgfx/widgets/Box.hpp>
 #include <touchgfx/widgets/canvas/Circle.hpp>
 #include <touchgfx/widgets/canvas/PainterRGB565.hpp>
 
 class Screen1View : public Screen1ViewBase
 {
 public:
+    static const uint8_t BUTTON_COUNT = 7;
+    static const uint8_t LAMP_COUNT = 8;
+
     Screen1View();
     virtual ~Screen1View() {}
     virtual void setupScreen();
     virtual void tearDownScreen();
     virtual void handleClickEvent(const ClickEvent& evt);
+    virtual void handleTickEvent();
 
-    void showPcStats(uint8_t cpu, uint8_t ram, uint8_t hh, uint8_t mm, uint8_t ss);
-    void showLinkStatus(bool alive);
-    void showLeds(uint8_t mask);
-    void showControls(uint16_t hue, uint8_t zoom, uint8_t mode, bool rainbow);
+    void showTransport(uint8_t transport, int8_t step);
+    void showControls(int16_t framing, uint16_t exposure);
     void showInputs(uint8_t present);
+    void showMachineLink(bool alive);
+    void showTelemetry(int32_t frame, uint16_t fpsX100, uint16_t flags, uint8_t machineTransport);
 
 protected:
     /* One on-screen dial: a dark 270 degree track with a coloured arc on top. */
@@ -32,16 +37,23 @@ protected:
     };
 
     void setupDial(Dial& d, int16_t centerX, int16_t centerY);
-    void setDial(Dial& d, uint16_t permille, touchgfx::colortype color);
-
-    touchgfx::Box* tile(uint8_t index);
-    touchgfx::TextAreaWithOneWildcard* ledState(uint8_t index);
-    touchgfx::Unicode::UnicodeChar* ledStateBuffer(uint8_t index);
+    void setDialArc(Dial& d, int16_t from, int16_t to, touchgfx::colortype color);
+    void showState();
+    void paintButtons();
 
     Dial dialA;
     Dial dialB;
-    uint8_t ledMask;
-    uint8_t modeIndex;
+    touchgfx::Box lamps[LAMP_COUNT];
+    touchgfx::Box* buttons[BUTTON_COUNT];
+    touchgfx::TextAreaWithOneWildcard* buttonLabels[BUTTON_COUNT];
+    touchgfx::Unicode::UnicodeChar* buttonBuffers[BUTTON_COUNT];
+
+    uint8_t transport;
+    uint8_t machineTransport;
+    int8_t lastStep;
+    bool linkAlive;
+    uint8_t flashButton;    /* a step button lights up for a moment */
+    uint8_t flashTicks;
 };
 
 #endif // SCREEN1VIEW_HPP

@@ -10,10 +10,6 @@
 #include <touchgfx/widgets/Box.hpp>
 #include <touchgfx/widgets/TextArea.hpp>
 #include <touchgfx/widgets/TextAreaWithWildcard.hpp>
-#include <touchgfx/widgets/BoxWithBorder.hpp>
-#include <touchgfx/widgets/graph/GraphScroll.hpp>
-#include <touchgfx/widgets/graph/GraphElements.hpp>
-#include <touchgfx/widgets/canvas/PainterRGB565.hpp>
 
 class Screen1ViewBase : public touchgfx::View<Screen1Presenter>
 {
@@ -34,67 +30,63 @@ protected:
     touchgfx::Box background;
     touchgfx::TextArea title;
     touchgfx::TextAreaWithOneWildcard statusText;
-    touchgfx::TextAreaWithOneWildcard clockText;
-    touchgfx::TextAreaWithOneWildcard cpuText;
-    touchgfx::TextAreaWithOneWildcard ramText;
-    touchgfx::BoxWithBorder graphBackground;
-    touchgfx::GraphScroll<60> cpuGraph;
-    touchgfx::GraphElementGridY cpuGraphMajorYAxisGrid;
-    touchgfx::GraphElementLine cpuGraphLine1;
-    touchgfx::PainterRGB565 cpuGraphLine1Painter;
-    touchgfx::Box ramBarBackground;
-    touchgfx::Box ramBar;
+    touchgfx::TextAreaWithOneWildcard frameText;
+    touchgfx::TextAreaWithOneWildcard infoText;
+    touchgfx::TextAreaWithOneWildcard stateText;
     touchgfx::TextAreaWithOneWildcard dialValueA;
     touchgfx::TextArea dialLabelA;
     touchgfx::TextAreaWithOneWildcard dialValueB;
     touchgfx::TextArea dialLabelB;
-    touchgfx::TextAreaWithOneWildcard ledHeading;
-    touchgfx::Box ledButtonGreen;
-    touchgfx::Box ledButtonBlue;
-    touchgfx::Box ledButtonRed;
-    touchgfx::Box ledButtonMode;
-    touchgfx::TextArea ledLabelGreen;
-    touchgfx::TextArea ledLabelBlue;
-    touchgfx::TextArea ledLabelRed;
-    touchgfx::TextArea ledLabelMode;
-    touchgfx::TextAreaWithOneWildcard ledStateGreen;
-    touchgfx::TextAreaWithOneWildcard ledStateBlue;
-    touchgfx::TextAreaWithOneWildcard ledStateRed;
-    touchgfx::TextAreaWithOneWildcard ledStateMode;
+    touchgfx::TextArea indicatorHeading;
+    touchgfx::TextAreaWithOneWildcard inputText;
+    touchgfx::Box button0;
+    touchgfx::Box button1;
+    touchgfx::Box button2;
+    touchgfx::Box button3;
+    touchgfx::Box button4;
+    touchgfx::Box button5;
+    touchgfx::Box button6;
+    touchgfx::TextAreaWithOneWildcard buttonLabel0;
+    touchgfx::TextAreaWithOneWildcard buttonLabel1;
+    touchgfx::TextAreaWithOneWildcard buttonLabel2;
+    touchgfx::TextAreaWithOneWildcard buttonLabel3;
+    touchgfx::TextAreaWithOneWildcard buttonLabel4;
+    touchgfx::TextAreaWithOneWildcard buttonLabel5;
+    touchgfx::TextAreaWithOneWildcard buttonLabel6;
 
     /*
      * Wildcard Buffers
      */
-    static const uint16_t STATUSTEXT_SIZE = 12;
+    static const uint16_t STATUSTEXT_SIZE = 24;
     touchgfx::Unicode::UnicodeChar statusTextBuffer[STATUSTEXT_SIZE];
-    static const uint16_t CLOCKTEXT_SIZE = 10;
-    touchgfx::Unicode::UnicodeChar clockTextBuffer[CLOCKTEXT_SIZE];
-    static const uint16_t CPUTEXT_SIZE = 5;
-    touchgfx::Unicode::UnicodeChar cpuTextBuffer[CPUTEXT_SIZE];
-    static const uint16_t RAMTEXT_SIZE = 5;
-    touchgfx::Unicode::UnicodeChar ramTextBuffer[RAMTEXT_SIZE];
-    static const uint16_t DIALVALUEA_SIZE = 6;
+    static const uint16_t FRAMETEXT_SIZE = 12;
+    touchgfx::Unicode::UnicodeChar frameTextBuffer[FRAMETEXT_SIZE];
+    static const uint16_t INFOTEXT_SIZE = 40;
+    touchgfx::Unicode::UnicodeChar infoTextBuffer[INFOTEXT_SIZE];
+    static const uint16_t STATETEXT_SIZE = 24;
+    touchgfx::Unicode::UnicodeChar stateTextBuffer[STATETEXT_SIZE];
+    static const uint16_t DIALVALUEA_SIZE = 8;
     touchgfx::Unicode::UnicodeChar dialValueABuffer[DIALVALUEA_SIZE];
-    static const uint16_t DIALVALUEB_SIZE = 6;
+    static const uint16_t DIALVALUEB_SIZE = 8;
     touchgfx::Unicode::UnicodeChar dialValueBBuffer[DIALVALUEB_SIZE];
-    static const uint16_t LEDHEADING_SIZE = 32;
-    touchgfx::Unicode::UnicodeChar ledHeadingBuffer[LEDHEADING_SIZE];
-    static const uint16_t LEDSTATEGREEN_SIZE = 5;
-    touchgfx::Unicode::UnicodeChar ledStateGreenBuffer[LEDSTATEGREEN_SIZE];
-    static const uint16_t LEDSTATEBLUE_SIZE = 5;
-    touchgfx::Unicode::UnicodeChar ledStateBlueBuffer[LEDSTATEBLUE_SIZE];
-    static const uint16_t LEDSTATERED_SIZE = 5;
-    touchgfx::Unicode::UnicodeChar ledStateRedBuffer[LEDSTATERED_SIZE];
-    static const uint16_t LEDSTATEMODE_SIZE = 5;
-    touchgfx::Unicode::UnicodeChar ledStateModeBuffer[LEDSTATEMODE_SIZE];
+    static const uint16_t INPUTTEXT_SIZE = 24;
+    touchgfx::Unicode::UnicodeChar inputTextBuffer[INPUTTEXT_SIZE];
+    static const uint16_t BUTTONLABEL0_SIZE = 6;
+    touchgfx::Unicode::UnicodeChar buttonLabel0Buffer[BUTTONLABEL0_SIZE];
+    static const uint16_t BUTTONLABEL1_SIZE = 6;
+    touchgfx::Unicode::UnicodeChar buttonLabel1Buffer[BUTTONLABEL1_SIZE];
+    static const uint16_t BUTTONLABEL2_SIZE = 6;
+    touchgfx::Unicode::UnicodeChar buttonLabel2Buffer[BUTTONLABEL2_SIZE];
+    static const uint16_t BUTTONLABEL3_SIZE = 6;
+    touchgfx::Unicode::UnicodeChar buttonLabel3Buffer[BUTTONLABEL3_SIZE];
+    static const uint16_t BUTTONLABEL4_SIZE = 6;
+    touchgfx::Unicode::UnicodeChar buttonLabel4Buffer[BUTTONLABEL4_SIZE];
+    static const uint16_t BUTTONLABEL5_SIZE = 6;
+    touchgfx::Unicode::UnicodeChar buttonLabel5Buffer[BUTTONLABEL5_SIZE];
+    static const uint16_t BUTTONLABEL6_SIZE = 6;
+    touchgfx::Unicode::UnicodeChar buttonLabel6Buffer[BUTTONLABEL6_SIZE];
 
 private:
-
-    /*
-     * Canvas Buffer Size
-     */
-    static const uint32_t CANVAS_BUFFER_SIZE = 4800;
-    uint8_t canvasBuffer[CANVAS_BUFFER_SIZE];
 
 };
 

@@ -6,64 +6,65 @@
   <Texts>
     <TextGroup Id="Group1">
       <Text Id="__SingleUse_TITL" Alignment="Left" TypographyId="Default">
-        <Translation Language="GB">Control deck</Translation>
+        <Translation Language="GB">TRANSPORT</Translation>
       </Text>
       <Text Id="__SingleUse_STAT" Alignment="Right" TypographyId="Default">
         <Translation Language="GB">&lt;&gt;</Translation>
       </Text>
-      <Text Id="__SingleUse_CLCK" Alignment="Center" TypographyId="Large">
+      <Text Id="__SingleUse_FRAM" Alignment="Center" TypographyId="Huge">
         <Translation Language="GB">&lt;&gt;</Translation>
       </Text>
-      <Text Id="__SingleUse_CPUT" Alignment="Left" TypographyId="Default">
-        <Translation Language="GB">CPU &lt;&gt; %</Translation>
-      </Text>
-      <Text Id="__SingleUse_RAMT" Alignment="Left" TypographyId="Default">
-        <Translation Language="GB">RAM &lt;&gt; %</Translation>
-      </Text>
-      <Text Id="__SingleUse_LEDH" Alignment="Left" TypographyId="Default">
+      <Text Id="__SingleUse_INFO" Alignment="Center" TypographyId="Default">
         <Translation Language="GB">&lt;&gt;</Translation>
       </Text>
-      <Text Id="__SingleUse_LBLG" Alignment="Center" TypographyId="Default">
-        <Translation Language="GB">LD1</Translation>
-      </Text>
-      <Text Id="__SingleUse_LBLB" Alignment="Center" TypographyId="Default">
-        <Translation Language="GB">LD2</Translation>
-      </Text>
-      <Text Id="__SingleUse_LBLR" Alignment="Center" TypographyId="Default">
-        <Translation Language="GB">LD3</Translation>
-      </Text>
-      <Text Id="__SingleUse_STG0" Alignment="Center" TypographyId="Default">
-        <Translation Language="GB">&lt;&gt;</Translation>
-      </Text>
-      <Text Id="__SingleUse_STB0" Alignment="Center" TypographyId="Default">
-        <Translation Language="GB">&lt;&gt;</Translation>
-      </Text>
-      <Text Id="__SingleUse_STR0" Alignment="Center" TypographyId="Default">
+      <Text Id="__SingleUse_STTE" Alignment="Center" TypographyId="Default">
         <Translation Language="GB">&lt;&gt;</Translation>
       </Text>
       <Text Id="__SingleUse_DVA" Alignment="Center" TypographyId="Default">
         <Translation Language="GB">&lt;&gt;</Translation>
       </Text>
       <Text Id="__SingleUse_DLA" Alignment="Center" TypographyId="Default">
-        <Translation Language="GB">HUE</Translation>
+        <Translation Language="GB">FRAMING</Translation>
       </Text>
       <Text Id="__SingleUse_DVB" Alignment="Center" TypographyId="Default">
         <Translation Language="GB">&lt;&gt;</Translation>
       </Text>
       <Text Id="__SingleUse_DLB" Alignment="Center" TypographyId="Default">
-        <Translation Language="GB">ZOOM</Translation>
+        <Translation Language="GB">EXPOSURE</Translation>
       </Text>
-      <Text Id="__SingleUse_LBLM" Alignment="Center" TypographyId="Default">
-        <Translation Language="GB">MODE</Translation>
+      <Text Id="__SingleUse_INDH" Alignment="Center" TypographyId="Default">
+        <Translation Language="GB">INDICATORS</Translation>
       </Text>
-      <Text Id="__SingleUse_STM0" Alignment="Center" TypographyId="Default">
+      <Text Id="__SingleUse_INPT" Alignment="Center" TypographyId="Default">
+        <Translation Language="GB">&lt;&gt;</Translation>
+      </Text>
+      <Text Id="__SingleUse_BL0" Alignment="Center" TypographyId="Default">
+        <Translation Language="GB">&lt;&gt;</Translation>
+      </Text>
+      <Text Id="__SingleUse_BL1" Alignment="Center" TypographyId="Default">
+        <Translation Language="GB">&lt;&gt;</Translation>
+      </Text>
+      <Text Id="__SingleUse_BL2" Alignment="Center" TypographyId="Default">
+        <Translation Language="GB">&lt;&gt;</Translation>
+      </Text>
+      <Text Id="__SingleUse_BL3" Alignment="Center" TypographyId="Default">
+        <Translation Language="GB">&lt;&gt;</Translation>
+      </Text>
+      <Text Id="__SingleUse_BL4" Alignment="Center" TypographyId="Default">
+        <Translation Language="GB">&lt;&gt;</Translation>
+      </Text>
+      <Text Id="__SingleUse_BL5" Alignment="Center" TypographyId="Default">
+        <Translation Language="GB">&lt;&gt;</Translation>
+      </Text>
+      <Text Id="__SingleUse_BL6" Alignment="Center" TypographyId="Default">
         <Translation Language="GB">&lt;&gt;</Translation>
       </Text>
     </TextGroup>
   </Texts>
   <Typographies>
-    <Typography Id="Default" Font="verdana.ttf" Size="20" Bpp="4" IsVector="no" Direction="LTR" FallbackCharacter="?" WildcardCharacters=" 0123456789:-%/ABCDEFGHIJKLMNOPQRSTUVWXYZ" />
+    <Typography Id="Default" Font="verdana.ttf" Size="20" Bpp="4" IsVector="no" Direction="LTR" FallbackCharacter="?" WildcardCharacters=" 0123456789:-%/.+|&lt;&gt;ABCDEFGHIJKLMNOPQRSTUVWXYZ" />
     <Typography Id="Large" Font="verdana.ttf" Size="40" Bpp="4" IsVector="no" Direction="LTR" FallbackCharacter="?" WildcardCharacters="0123456789:-" />
+    <Typography Id="Huge" Font="verdana.ttf" Size="60" Bpp="4" IsVector="no" Direction="LTR" FallbackCharacter="?" WildcardCharacters="0123456789-" />
     <Typography Id="Small" Font="verdana.ttf" Size="10" Bpp="4" IsVector="no" Direction="LTR" FallbackCharacter="?" />
   </Typographies>
 </TextDatabase>

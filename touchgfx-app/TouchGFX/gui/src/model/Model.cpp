@@ -2,84 +2,96 @@
 #include <gui/model/ModelListener.hpp>
 
 #include "main.h"
-#include "pc_link.h"
+#include "machine_link.h"
 #include "input_link.h"
 
-/* No line from the PC for this long and the status shows NO DATA. */
-static const uint32_t LINK_TIMEOUT_MS = 3000;
-static const uint16_t HUE_STEP = 10;   /* degrees per encoder detent */
-static const uint8_t ZOOM_STEP = 5;    /* percent per encoder detent */
-static const uint8_t ZOOM_MIN = 10;
-
-Model::Model()
-    : modelListener(0), leds(0), lastLines(0), linkAlive(false),
-      hueDeg(200), zoomPct(100), modeIndex(0), rainbowOn(false), present(0), started(false), heldKeys(0)
+/* ------------------------------------------------------------------------
+ * Key layout. One line per physical key, left to right: what a tap does and
+ * what holding the key does (ACT_NONE = the key acts as soon as it is
+ * pressed). Change this table to re-stack the functions, or to add keys when
+ * more NeoKey boards arrive.
+ *
+ *   key 1 REV         tap: step back one frame when stopped or paused,
+ *                          play reverse when moving.  hold: fast reverse
+ *   key 2 STOP
+ *   key 3 PLAY/PAUSE  moving: pause.  stopped or paused: play (last direction)
+ *   key 4 FWD         tap: step forward one frame when stopped or paused,
+ *                          play forward when moving.  hold: fast forward
+ *
+ * A six-key layout could be:
+ *   { ACT_FAST_REV, 0 }, { ACT_STEP_REV, 0 }, { ACT_STOP, 0 },
+ *   { ACT_PLAY_PAUSE, 0 }, { ACT_STEP_FWD, 0 }, { ACT_FAST_FWD, 0 }
+ * ---------------------------------------------------------------------- */
+namespace
 {
-    lastDialPos[0] = 0;
-    lastDialPos[1] = 0;
+struct KeyBinding
+{
+    uint8_t tap;
+    uint8_t hold;
+};
+
+const KeyBinding KEY_MAP[] = {
+    { Model::ACT_REV, Model::ACT_FAST_REV },
+    { Model::ACT_STOP, Model::ACT_NONE },
+    { Model::ACT_PLAY_PAUSE, Model::ACT_NONE },
+    { Model::ACT_FWD, Model::ACT_FAST_FWD },
+};
+const uint8_t KEY_COUNT = sizeof(KEY_MAP) / sizeof(KEY_MAP[0]);
+
+const uint32_t HOLD_MS = 450;          /* longer than this is a hold */
+const uint32_t LINK_TIMEOUT_MS = 1000; /* no frame for this long = no machine */
+const int16_t FRAMING_STEP = 1;        /* per encoder detent */
+const int16_t EXPOSURE_STEP = 10;      /* 1.0 % per encoder detent */
+
+/* Turning a dial quickly moves it further. */
+int32_t accelerate(int32_t detents)
+{
+    int32_t a = detents < 0 ? -detents : detents;
+    return a >= 3 ? detents * 5 : detents;
 }
 
-uint32_t Model::hueToRgb(uint16_t hue)
-{
-    hue %= 360;
-    uint8_t sector = (uint8_t)(hue / 60);
-    uint8_t rise = (uint8_t)((hue % 60) * 255 / 60);
-    uint8_t fall = (uint8_t)(255 - rise);
-    uint8_t r, g, b;
-    switch (sector)
-    {
-    case 0:  r = 255;  g = rise; b = 0;    break;
-    case 1:  r = fall; g = 255;  b = 0;    break;
-    case 2:  r = 0;    g = 255;  b = rise; break;
-    case 3:  r = 0;    g = fall; b = 255;  break;
-    case 4:  r = rise; g = 0;    b = 255;  break;
-    default: r = 255;  g = 0;    b = fall; break;
-    }
-    return ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
-}
-
-/* NeoPixels are blinding at full power: divide each channel by 2^shift. */
-static uint32_t dim(uint32_t rgb, uint8_t shift)
+uint32_t dim(uint32_t rgb, uint8_t shift)
 {
     uint32_t r = ((rgb >> 16) & 0xFFu) >> shift;
     uint32_t g = ((rgb >> 8) & 0xFFu) >> shift;
     uint32_t b = (rgb & 0xFFu) >> shift;
     return (r << 16) | (g << 8) | b;
 }
+}
+
+Model::Model()
+    : modelListener(0), transportState(TRANSPORT_STOP), direction(1),
+      framingPos(0), exposureLevel(500), present(0), started(false),
+      heldKeys(0), holdPending(0), linkAlive(false), lastTelemetry(0)
+{
+    lastDialPos[0] = 0;
+    lastDialPos[1] = 0;
+    for (uint8_t i = 0; i < 8; i++)
+    {
+        keyDownTick[i] = 0;
+    }
+}
+
+bool Model::isMoving(uint8_t t)
+{
+    return t == TRANSPORT_PLAY || t == TRANSPORT_PLAY_REV || t == TRANSPORT_FAST_FWD || t == TRANSPORT_FAST_REV;
+}
 
 void Model::tick()
 {
-    pc_link.ui_ticks++;
+    uint32_t now = HAL_GetTick();
+    machine_link.ui_ticks++;
 
-    /* A button "press" written over ST-LINK goes through the same path as touch. */
-    uint8_t dbg = pc_link.debug_press;
-    if (dbg >= 1 && dbg <= 3)
+    /* An action written over ST-LINK goes through the same path as a key. */
+    uint8_t dbg = machine_link.debug_action;
+    if (dbg)
     {
-        pc_link.debug_press = 0;
-        toggleLed(dbg - 1);
+        machine_link.debug_action = 0;
+        doAction(dbg);
     }
 
-    uint32_t lines = pc_link.lines;
-    if (lines != lastLines)
-    {
-        lastLines = lines;
-        if (modelListener)
-        {
-            modelListener->pcStatsUpdated(pc_link.cpu, pc_link.ram, pc_link.hh, pc_link.mm, pc_link.ss);
-        }
-    }
+    readMachine(now);
 
-    bool alive = lines != 0 && (HAL_GetTick() - pc_link.last_tick) < LINK_TIMEOUT_MS;
-    if (alive != linkAlive || pc_link.ui_ticks == 1)
-    {
-        linkAlive = alive;
-        if (modelListener)
-        {
-            modelListener->pcLinkChanged(alive);
-        }
-    }
-
-    /* ---- I2C keys and dials ---- */
     if (input_link.magic != 0x494E5054UL)
     {
         return;   /* input task not running yet */
@@ -96,6 +108,7 @@ void Model::tick()
             modelListener->inputsChanged(present);
         }
         controlsChanged();
+        setTransport(transportState);
     }
 
     if (input_link.present != present)
@@ -108,124 +121,257 @@ void Model::tick()
         pushNeoPixels();
     }
 
-    if (input_link.keys != heldKeys)
+    readKeys(now);
+    readDials();
+}
+
+void Model::readKeys(uint32_t now)
+{
+    __disable_irq();
+    uint8_t presses = input_link.key_presses;
+    input_link.key_presses = 0;
+    __enable_irq();
+    uint8_t held = input_link.keys;
+
+    for (uint8_t i = 0; i < KEY_COUNT; i++)
     {
-        heldKeys = input_link.keys;
-        pushNeoPixels();
+        uint8_t bit = (uint8_t)(1u << i);
+        const KeyBinding& k = KEY_MAP[i];
+
+        if (presses & bit)
+        {
+            if (k.hold == ACT_NONE)
+            {
+                doAction(k.tap);
+            }
+            else
+            {
+                holdPending |= bit;
+                keyDownTick[i] = now;
+            }
+        }
+
+        if (holdPending & bit)
+        {
+            if (!(held & bit))
+            {
+                holdPending &= (uint8_t)~bit;   /* let go early: a tap */
+                doAction(k.tap);
+            }
+            else if (now - keyDownTick[i] >= HOLD_MS)
+            {
+                holdPending &= (uint8_t)~bit;   /* still down: a hold */
+                doAction(k.hold);
+            }
+        }
     }
 
+    if (held != heldKeys)
+    {
+        heldKeys = held;
+        pushNeoPixels();
+    }
+}
+
+void Model::readDials()
+{
     __disable_irq();
-    uint8_t keyPresses = input_link.key_presses;
-    input_link.key_presses = 0;
     uint8_t dialPresses = input_link.dial_presses;
     input_link.dial_presses = 0;
     int32_t posA = input_link.dial_pos[0];
     int32_t posB = input_link.dial_pos[1];
     __enable_irq();
 
-    for (uint8_t i = 0; i < 3; i++)
-    {
-        if (keyPresses & (1u << i))
-        {
-            toggleLed(i);
-        }
-    }
-    if (keyPresses & 0x08u)
-    {
-        nextMode();
-    }
-
-    bool changed = false;
     int32_t dA = posA - lastDialPos[0];
     int32_t dB = posB - lastDialPos[1];
     lastDialPos[0] = posA;
     lastDialPos[1] = posB;
+    bool changed = false;
 
     if (dA != 0)
     {
-        int32_t h = ((int32_t)hueDeg + dA * HUE_STEP) % 360;
-        hueDeg = (uint16_t)(h < 0 ? h + 360 : h);
+        int32_t f = framingPos + accelerate(dA) * FRAMING_STEP;
+        framingPos = (int16_t)(f < -FRAMING_LIMIT ? -FRAMING_LIMIT : f > FRAMING_LIMIT ? FRAMING_LIMIT : f);
         changed = true;
     }
     if (dB != 0)
     {
-        int32_t z = (int32_t)zoomPct + dB * ZOOM_STEP;
-        zoomPct = (uint8_t)(z < ZOOM_MIN ? ZOOM_MIN : z > 100 ? 100 : z);
+        int32_t e = (int32_t)exposureLevel + accelerate(dB) * EXPOSURE_STEP;
+        exposureLevel = (uint16_t)(e < 0 ? 0 : e > EXPOSURE_MAX ? EXPOSURE_MAX : e);
         changed = true;
     }
     if (dialPresses & 0x01u)
     {
-        rainbowOn = !rainbowOn;   /* press dial A: let the hue run by itself */
+        framingPos = 0;              /* push dial A: centre the frame */
         changed = true;
     }
     if (dialPresses & 0x02u)
     {
-        zoomPct = 100;            /* press dial B: zoom back out */
+        exposureLevel = 500;         /* push dial B: back to 50 % */
         changed = true;
     }
-    if (rainbowOn && (pc_link.ui_ticks & 1u))
-    {
-        hueDeg = (uint16_t)((hueDeg + 2) % 360);
-        changed = true;
-    }
-
     if (changed)
     {
         controlsChanged();
     }
 }
 
-void Model::controlsChanged()
+void Model::readMachine(uint32_t now)
 {
+    bool alive = machine_link.rx_frames != 0 && (now - machine_link.last_rx_tick) < LINK_TIMEOUT_MS;
+    uint32_t count = machine_link.telemetry_count;
+    bool first = machine_link.ui_ticks == 1;
+    if (alive != linkAlive || first)
+    {
+        linkAlive = alive;
+        board_led_set(0, alive);    /* LD1 green: machine answering */
+        board_led_set(2, !alive);   /* LD3 red: no machine          */
+        if (modelListener)
+        {
+            modelListener->machineLinkChanged(alive);
+        }
+    }
+    if (count != lastTelemetry || first)
+    {
+        lastTelemetry = count;
+        if (modelListener)
+        {
+            modelListener->telemetryUpdated(machine_link.frame, machine_link.fps_x100,
+                                            machine_link.flags, machine_link.machine_transport);
+        }
+    }
+}
+
+void Model::doAction(uint8_t action)
+{
+    switch (action)
+    {
+    case ACT_STOP:
+        setTransport(TRANSPORT_STOP);
+        break;
+    case ACT_PLAY_PAUSE:
+        if (isMoving(transportState))
+        {
+            setTransport(TRANSPORT_PAUSE);
+        }
+        else
+        {
+            setTransport(direction > 0 ? TRANSPORT_PLAY : TRANSPORT_PLAY_REV);
+        }
+        break;
+    case ACT_PLAY_FWD:
+        setTransport(TRANSPORT_PLAY);
+        break;
+    case ACT_PLAY_REV:
+        setTransport(TRANSPORT_PLAY_REV);
+        break;
+    case ACT_FAST_FWD:
+        setTransport(TRANSPORT_FAST_FWD);
+        break;
+    case ACT_FAST_REV:
+        setTransport(TRANSPORT_FAST_REV);
+        break;
+    case ACT_STEP_FWD:
+        step(1);
+        break;
+    case ACT_STEP_REV:
+        step(-1);
+        break;
+    case ACT_FWD:
+        if (isMoving(transportState))
+        {
+            setTransport(TRANSPORT_PLAY);
+        }
+        else
+        {
+            step(1);
+        }
+        break;
+    case ACT_REV:
+        if (isMoving(transportState))
+        {
+            setTransport(TRANSPORT_PLAY_REV);
+        }
+        else
+        {
+            step(-1);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+void Model::setTransport(uint8_t t)
+{
+    if (t >= TRANSPORT_COUNT)
+    {
+        return;
+    }
+    transportState = t;
+    if (t == TRANSPORT_PLAY || t == TRANSPORT_FAST_FWD)
+    {
+        direction = 1;
+    }
+    else if (t == TRANSPORT_PLAY_REV || t == TRANSPORT_FAST_REV)
+    {
+        direction = -1;
+    }
+    machine_link.transport = t;
+    machine_link.panel_version++;
+    board_led_set(1, isMoving(t));   /* LD2 blue: moving */
     if (modelListener)
     {
-        modelListener->controlsChanged(hueDeg, zoomPct, modeIndex, rainbowOn);
+        modelListener->transportChanged(t, 0);
+    }
+    pushNeoPixels();
+}
+
+void Model::step(int8_t frames)
+{
+    if (isMoving(transportState))
+    {
+        setTransport(TRANSPORT_PAUSE);
+    }
+    __disable_irq();
+    int16_t s = (int16_t)(machine_link.step_request + frames);
+    machine_link.step_request = (int8_t)(s > 100 ? 100 : s < -100 ? -100 : s);
+    __enable_irq();
+    if (modelListener)
+    {
+        modelListener->transportChanged(transportState, frames);
+    }
+}
+
+void Model::controlsChanged()
+{
+    machine_link.framing = framingPos;
+    machine_link.exposure = exposureLevel;
+    machine_link.panel_version++;
+    if (modelListener)
+    {
+        modelListener->controlsChanged(framingPos, exposureLevel);
     }
     pushNeoPixels();
 }
 
 void Model::pushNeoPixels()
 {
-    static const uint32_t ledRgb[3] = { 0x00FF40u, 0x2060FFu, 0xFF1010u };
-    uint32_t hueRgb = hueToRgb(hueDeg);
-    for (uint8_t i = 0; i < 3; i++)
-    {
-        input_link.key_rgb[i] = isLedOn(i) ? dim(ledRgb[i], 1) : dim(ledRgb[i], 3);
-    }
-    input_link.key_rgb[3] = dim(hueRgb, 1);
-    /* a key glows white while it is held down */
+    /* REV, STOP, PLAY/PAUSE, FWD: the key for what is happening now is bright. */
+    static const uint32_t keyRgb[4] = { 0x2060FFu, 0xFF1010u, 0x00FF40u, 0x2060FFu };
+    bool lit[4] = {
+        transportState == TRANSPORT_PLAY_REV || transportState == TRANSPORT_FAST_REV,
+        transportState == TRANSPORT_STOP,
+        transportState == TRANSPORT_PLAY || transportState == TRANSPORT_PAUSE,
+        transportState == TRANSPORT_PLAY || transportState == TRANSPORT_FAST_FWD,
+    };
     for (uint8_t i = 0; i < 4; i++)
     {
-        if (heldKeys & (1u << i))
-        {
-            input_link.key_rgb[i] = 0x606060u;
-        }
+        input_link.key_rgb[i] = (heldKeys & (1u << i)) ? 0x606060u : dim(keyRgb[i], lit[i] ? 1 : 4);
     }
-    input_link.dial_rgb[0] = dim(hueRgb, 2);
-    uint32_t z = (uint32_t)zoomPct * 160u / 100u;   /* brighter = zoomed out */
-    input_link.dial_rgb[1] = (z << 16) | ((z / 3) << 8);
+    /* dial A: cyan, dial B: warm white as bright as the exposure */
+    input_link.dial_rgb[0] = framingPos == 0 ? 0x003030u : 0x00A0A0u;
+    uint32_t e = (uint32_t)exposureLevel * 160u / EXPOSURE_MAX;
+    input_link.dial_rgb[1] = (e << 16) | ((e * 3 / 4) << 8) | (e / 3);
     input_link.rgb_version++;
-}
-
-void Model::toggleLed(uint8_t index)
-{
-    if (index > 2)
-    {
-        return;
-    }
-    leds ^= (uint8_t)(1u << index);
-    board_led_set(index, isLedOn(index));
-    pc_link.presses++;
-    if (modelListener)
-    {
-        modelListener->ledsChanged(leds);
-    }
-    pushNeoPixels();
-}
-
-void Model::nextMode()
-{
-    modeIndex = (uint8_t)((modeIndex + 1) % MODE_COUNT);
-    pc_link.presses++;
-    controlsChanged();
 }

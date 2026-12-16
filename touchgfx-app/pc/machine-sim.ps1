@@ -1,0 +1,102 @@
+# Pretends to be the machine's STM32, over the ST-LINK virtual COM port.
+#
+# The panel sends the same frames on USART1 (the ST-LINK USB serial port) as on
+# the machine wire, so this script can answer in the machine's place: it reads
+# PANEL_STATE and STEP, runs a pretend film transport, and sends TELEMETRY back
+# ten times a second. Protocol: see Core/Inc/machine_link.h.
+#
+#   powershell -ExecutionPolicy Bypass -File pc\machine-sim.ps1 [-Port COM5] [-Fps 24]
+param([string]$Port = '', [double]$Fps = 24.0, [int]$FastSpeed = 8)
+$ErrorActionPreference = 'Stop'
+
+if (-not $Port) {
+  $stlink = Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match 'STLink Virtual COM Port \((COM\d+)\)' } | Select-Object -First 1
+  if (-not $stlink) { throw 'No ST-LINK virtual COM port found. Pass -Port COMx.' }
+  $Port = [regex]::Match($stlink.Name, 'COM\d+').Value
+}
+
+function Get-Crc8([byte[]]$data) {
+  $crc = 0
+  foreach ($b in $data) {
+    $crc = $crc -bxor $b
+    for ($i = 0; $i -lt 8; $i++) {
+      if ($crc -band 0x80) { $crc = (($crc -shl 1) -bxor 0x07) -band 0xFF } else { $crc = ($crc -shl 1) -band 0xFF }
+    }
+  }
+  [byte]$crc
+}
+
+$names = @('STOP', 'PAUSE', 'PLAY', 'PLAY REV', 'FAST FWD', 'FAST REV')
+$speed = @(0, 0, 1, -1, $FastSpeed, -$FastSpeed)   # frames per frame period
+
+$sp = New-Object System.IO.Ports.SerialPort $Port, 115200, 'None', 8, 'One'
+$sp.ReadTimeout = 50
+$sp.Open()
+Write-Host "Machine simulator on $Port at $Fps fps. Ctrl-C to stop."
+
+$transport = 0; $framing = 0; $exposure = 500; $frame = 0.0; $panelSeen = $false
+$buf = New-Object System.Collections.Generic.List[byte]
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$lastTick = 0.0; $lastSend = 0.0; $lastStepSeq = -1
+
+try {
+  while ($true) {
+    # ---- read whatever arrived and pull out whole frames
+    $n = $sp.BytesToRead
+    if ($n -gt 0) { $chunk = New-Object byte[] $n; [void]$sp.Read($chunk, 0, $n); $buf.AddRange($chunk) }
+    while ($buf.Count -ge 4) {
+      if ($buf[0] -ne 0xA5) { $buf.RemoveAt(0); continue }
+      $len = $buf[2]
+      if ($len -gt 32) { $buf.RemoveAt(0); continue }
+      if ($buf.Count -lt $len + 4) { break }
+      $body = $buf.GetRange(1, $len + 2).ToArray()
+      if ((Get-Crc8 $body) -ne $buf[$len + 3]) { $buf.RemoveAt(0); continue }
+      $type = $body[0]; $p = $body[2..($len + 1)]
+      $buf.RemoveRange(0, $len + 4)
+
+      if ($type -eq 0x10 -and $len -ge 6) {
+        $t = $p[1]; $fr = [BitConverter]::ToInt16($p, 2); $ex = [BitConverter]::ToUInt16($p, 4)
+        if (-not $panelSeen -or $t -ne $transport -or $fr -ne $framing -or $ex -ne $exposure) {
+          $transport = $t; $framing = $fr; $exposure = $ex; $panelSeen = $true
+          Write-Host ('{0:HH:mm:ss}  panel: {1,-8} framing {2,4}  exposure {3,5:N1} %' -f (Get-Date), $names[$t], $fr, ($ex / 10))
+        }
+      } elseif ($type -eq 0x11 -and $len -ge 2) {
+        if ($p[0] -ne $lastStepSeq) {
+          $lastStepSeq = $p[0]
+          $steps = [int]$p[1]; if ($steps -gt 127) { $steps -= 256 }
+          $frame += $steps
+          Write-Host ('{0:HH:mm:ss}  panel: STEP {1:+0;-0}  -> frame {2}' -f (Get-Date), $steps, [int]$frame)
+        }
+      }
+    }
+
+    # ---- run the transport
+    $now = $clock.Elapsed.TotalSeconds
+    $frame += $speed[$transport] * $Fps * ($now - $lastTick)
+    $lastTick = $now
+
+    # ---- telemetry, 10 per second
+    if ($now - $lastSend -ge 0.1) {
+      $lastSend = $now
+      $flags = 0
+      if ($speed[$transport] -ne 0) { $flags = $flags -bor 0x01 }                 # 1 motor running
+      if ($exposure -gt 0) { $flags = $flags -bor 0x02 }                          # 2 lamp on
+      if ([math]::Abs($framing) -ge 500) { $flags = $flags -bor 0x04 }            # 3 framing at its limit
+      if ([math]::Abs($speed[$transport]) -gt 1) { $flags = $flags -bor 0x08 }    # 4 fast wind
+      if ([int]$now % 2) { $flags = $flags -bor 0x80 }                            # 8 heartbeat blink
+      $fpsX100 = if ($speed[$transport] -eq 0) { 0 } else { [int]([math]::Abs($speed[$transport]) * $Fps * 100) }
+      if ($fpsX100 -gt 65535) { $fpsX100 = 65535 }
+      $pl = New-Object System.Collections.Generic.List[byte]
+      $pl.Add(1); $pl.Add([byte]$transport)
+      $pl.AddRange([BitConverter]::GetBytes([uint16]$flags))
+      $pl.AddRange([BitConverter]::GetBytes([int32][math]::Floor($frame)))
+      $pl.AddRange([BitConverter]::GetBytes([uint16]$fpsX100))
+      $body = [byte[]](@(0x80, $pl.Count) + $pl.ToArray())
+      $f = [byte[]](@(0xA5) + $body + @(Get-Crc8 $body))
+      $sp.Write($f, 0, $f.Length)
+    }
+    Start-Sleep -Milliseconds 10
+  }
+} finally {
+  $sp.Close()
+}

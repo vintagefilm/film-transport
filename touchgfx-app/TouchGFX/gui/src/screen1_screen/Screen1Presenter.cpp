@@ -8,33 +8,24 @@ Screen1Presenter::Screen1Presenter(Screen1View& v)
 
 void Screen1Presenter::activate()
 {
-    view.showLeds(model->ledMask());
-    view.showControls(model->hue(), model->zoom(), model->mode(), model->rainbow());
+    view.showTransport(model->transport(), 0);
+    view.showControls(model->framing(), model->exposure());
     view.showInputs(model->inputsPresent());
+    view.showMachineLink(model->machineAlive());
 }
 
 void Screen1Presenter::deactivate()
 {
 }
 
-void Screen1Presenter::pcStatsUpdated(uint8_t cpu, uint8_t ram, uint8_t hh, uint8_t mm, uint8_t ss)
+void Screen1Presenter::transportChanged(uint8_t transport, int8_t step)
 {
-    view.showPcStats(cpu, ram, hh, mm, ss);
+    view.showTransport(transport, step);
 }
 
-void Screen1Presenter::pcLinkChanged(bool alive)
+void Screen1Presenter::controlsChanged(int16_t framing, uint16_t exposure)
 {
-    view.showLinkStatus(alive);
-}
-
-void Screen1Presenter::ledsChanged(uint8_t mask)
-{
-    view.showLeds(mask);
-}
-
-void Screen1Presenter::controlsChanged(uint16_t hue, uint8_t zoom, uint8_t mode, bool rainbow)
-{
-    view.showControls(hue, zoom, mode, rainbow);
+    view.showControls(framing, exposure);
 }
 
 void Screen1Presenter::inputsChanged(uint8_t present)
@@ -42,14 +33,17 @@ void Screen1Presenter::inputsChanged(uint8_t present)
     view.showInputs(present);
 }
 
-void Screen1Presenter::tilePressed(uint8_t index)
+void Screen1Presenter::machineLinkChanged(bool alive)
 {
-    if (index < 3)
-    {
-        model->toggleLed(index);
-    }
-    else
-    {
-        model->nextMode();
-    }
+    view.showMachineLink(alive);
+}
+
+void Screen1Presenter::telemetryUpdated(int32_t frame, uint16_t fpsX100, uint16_t flags, uint8_t machineTransport)
+{
+    view.showTelemetry(frame, fpsX100, flags, machineTransport);
+}
+
+void Screen1Presenter::buttonPressed(uint8_t action)
+{
+    model->doAction(action);
 }
