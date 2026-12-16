@@ -1,0 +1,36 @@
+# nucleo-blink
+
+Minimal bare-metal LED blink for the **NUCLEO-U575ZI-Q** (STM32U575, Cortex-M33).
+Blinks the green LED **LD1 (PC7)** at 1 Hz. No HAL, no CubeMX: one C file, a
+startup file, a linker script and a Makefile.
+
+## Get the firmware
+
+Every push to `main` is built by GitHub Actions. Download `blink.bin` from the
+**latest** release (or from the workflow run's artifacts).
+
+## Flash it
+
+**Drag and drop (easiest):** plug the Nucleo in via the ST-LINK USB port. It
+shows up as a USB drive (named `NOD_...`). Copy `blink.bin` onto it. The drive
+disappears briefly, then the green LED blinks.
+
+**STM32CubeProgrammer:** Connect (ST-LINK, SWD) → Open file `blink.elf` or
+`blink.hex` → Download. For `blink.bin` set the address to `0x08000000`.
+
+**STM32CubeIDE:** File → Import → C/C++ → *Existing Code as Makefile Project*,
+pick this folder and the *MCU ARM GCC* toolchain. Build, then debug with an
+*STM32 C/C++ Application* config pointing at `build/blink.elf`.
+
+## Build locally
+
+```sh
+make            # needs arm-none-eabi-gcc
+```
+
+## Retarget
+
+Edit the top of `src/main.c`: `LED_PORT_INDEX` (0=A, 1=B, 2=C…) and `LED_PIN`.
+On this board LD2 blue is PB7 (`1`, `7`). LD3 red (PG2) also needs VDDIO2
+enabled, so it's not a drop-in change. Other STM32 families need the RCC/GPIO
+addresses, `-mcpu` and memory sizes in `linker.ld` updated.
