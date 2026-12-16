@@ -13,16 +13,7 @@ class Screen1Presenter : public touchgfx::Presenter, public ModelListener
 public:
     Screen1Presenter(Screen1View& v);
 
-    /**
-     * The activate function is called automatically when this screen is "switched in"
-     * (ie. made active). Initialization logic can be placed here.
-     */
     virtual void activate();
-
-    /**
-     * The deactivate function is called automatically when this screen is "switched out"
-     * (ie. made inactive). Teardown functionality can be placed here.
-     */
     virtual void deactivate();
 
     virtual ~Screen1Presenter() {}
@@ -31,9 +22,11 @@ public:
     virtual void pcStatsUpdated(uint8_t cpu, uint8_t ram, uint8_t hh, uint8_t mm, uint8_t ss);
     virtual void pcLinkChanged(bool alive);
     virtual void ledsChanged(uint8_t mask);
+    virtual void controlsChanged(uint16_t hue, uint8_t zoom, uint8_t mode, bool rainbow);
+    virtual void inputsChanged(uint8_t present);
 
-    /* From the view */
-    void ledButtonPressed(uint8_t index);
+    /* From the view: tile 0..2 switch LD1..LD3, tile 3 changes the colour mode */
+    void tilePressed(uint8_t index);
 
 private:
     Screen1Presenter();

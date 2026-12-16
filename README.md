@@ -48,6 +48,14 @@ It shows the PC's clock, a scrolling CPU graph, RAM use, and three touch
 buttons that switch LD1 (green), LD2 (blue) and LD3 (red), with their state
 on screen.
 
+**I2C keys and dials.** An Adafruit NeoKey 1x4 QT (0x30) and two Adafruit I2C
+QT rotary encoders (0x36, and 0x37 with A0 bridged) sit on one Stemma QT chain
+on I2C3: SCL = PC0 (A5, CN9 pin 11), SDA = PC1 (A4, CN9 pin 9), 3V3 (CN8 pin 7),
+GND. Keys 1-3 switch LD1-LD3, key 4 changes the colour theme. Dial A sets the
+hue of the graph, the CPU text and the key and dial NeoPixels (push it for an
+automatic rainbow); dial B zooms the CPU graph (push it to zoom back out). The
+on-screen tiles do the same by touch. `verify.ps1 -Key n -TurnA n -TurnB n
+-PushDial n` fakes the boards over the ST-LINK for testing.
 The data comes from `pc/send-stats.ps1`, which sends one line a second
 (`S,cpu,ram,hh,mm,ss`) to the ST-LINK virtual COM port (USART1, 115200).
 The screen shows LIVE while lines arrive and NO DATA when they stop.

@@ -18,13 +18,13 @@ Screen1ViewBase::Screen1ViewBase()
     background.setColor(touchgfx::Color::getColorFromRGB(16, 24, 48));
     add(background);
 
-    title.setPosition(12, 10, 180, 26);
+    title.setPosition(12, 6, 170, 26);
     title.setColor(touchgfx::Color::getColorFromRGB(255, 255, 255));
     title.setLinespacing(0);
     title.setTypedText(touchgfx::TypedText(T___SINGLEUSE_TITL));
     add(title);
 
-    statusText.setPosition(190, 10, 118, 26);
+    statusText.setPosition(170, 6, 138, 26);
     statusText.setColor(touchgfx::Color::getColorFromRGB(255, 200, 0));
     statusText.setLinespacing(0);
     statusTextBuffer[0] = 0;
@@ -32,7 +32,7 @@ Screen1ViewBase::Screen1ViewBase()
     statusText.setTypedText(touchgfx::TypedText(T___SINGLEUSE_STAT));
     add(statusText);
 
-    clockText.setPosition(0, 42, 320, 50);
+    clockText.setPosition(0, 30, 320, 50);
     clockText.setColor(touchgfx::Color::getColorFromRGB(255, 255, 255));
     clockText.setLinespacing(0);
     clockTextBuffer[0] = 0;
@@ -40,7 +40,7 @@ Screen1ViewBase::Screen1ViewBase()
     clockText.setTypedText(touchgfx::TypedText(T___SINGLEUSE_CLCK));
     add(clockText);
 
-    cpuText.setPosition(12, 100, 200, 26);
+    cpuText.setPosition(12, 82, 150, 26);
     cpuText.setColor(touchgfx::Color::getColorFromRGB(80, 200, 255));
     cpuText.setLinespacing(0);
     cpuTextBuffer[0] = 0;
@@ -48,13 +48,21 @@ Screen1ViewBase::Screen1ViewBase()
     cpuText.setTypedText(touchgfx::TypedText(T___SINGLEUSE_CPUT));
     add(cpuText);
 
-    graphBackground.setPosition(12, 128, 296, 120);
+    ramText.setPosition(166, 82, 142, 26);
+    ramText.setColor(touchgfx::Color::getColorFromRGB(255, 160, 60));
+    ramText.setLinespacing(0);
+    ramTextBuffer[0] = 0;
+    ramText.setWildcard(ramTextBuffer);
+    ramText.setTypedText(touchgfx::TypedText(T___SINGLEUSE_RAMT));
+    add(ramText);
+
+    graphBackground.setPosition(12, 110, 296, 100);
     graphBackground.setColor(touchgfx::Color::getColorFromRGB(24, 36, 68));
     graphBackground.setBorderColor(touchgfx::Color::getColorFromRGB(60, 80, 120));
     graphBackground.setBorderSize(1);
     add(graphBackground);
 
-    cpuGraph.setPosition(12, 128, 296, 120);
+    cpuGraph.setPosition(12, 110, 296, 100);
     cpuGraph.setScale(1);
     cpuGraph.setGraphAreaMargin(0, 0, 0, 0);
     cpuGraph.setGraphAreaPadding(4, 4, 4, 4);
@@ -73,59 +81,91 @@ Screen1ViewBase::Screen1ViewBase()
 
     add(cpuGraph);
 
-    ramText.setPosition(12, 258, 200, 26);
-    ramText.setColor(touchgfx::Color::getColorFromRGB(255, 160, 60));
-    ramText.setLinespacing(0);
-    ramTextBuffer[0] = 0;
-    ramText.setWildcard(ramTextBuffer);
-    ramText.setTypedText(touchgfx::TypedText(T___SINGLEUSE_RAMT));
-    add(ramText);
-
-    ramBarBackground.setPosition(12, 288, 296, 22);
+    ramBarBackground.setPosition(12, 216, 296, 10);
     ramBarBackground.setColor(touchgfx::Color::getColorFromRGB(40, 52, 84));
     add(ramBarBackground);
 
-    ramBar.setPosition(12, 288, 0, 22);
+    ramBar.setPosition(12, 216, 0, 10);
     ramBar.setColor(touchgfx::Color::getColorFromRGB(255, 160, 60));
     add(ramBar);
 
-    ledHeading.setPosition(12, 326, 296, 26);
+    dialValueA.setPosition(34, 274, 100, 26);
+    dialValueA.setColor(touchgfx::Color::getColorFromRGB(255, 255, 255));
+    dialValueA.setLinespacing(0);
+    dialValueABuffer[0] = 0;
+    dialValueA.setWildcard(dialValueABuffer);
+    dialValueA.setTypedText(touchgfx::TypedText(T___SINGLEUSE_DVA));
+    add(dialValueA);
+
+    dialLabelA.setPosition(34, 302, 100, 26);
+    dialLabelA.setColor(touchgfx::Color::getColorFromRGB(170, 180, 200));
+    dialLabelA.setLinespacing(0);
+    dialLabelA.setTypedText(touchgfx::TypedText(T___SINGLEUSE_DLA));
+    add(dialLabelA);
+
+    dialValueB.setPosition(186, 274, 100, 26);
+    dialValueB.setColor(touchgfx::Color::getColorFromRGB(255, 255, 255));
+    dialValueB.setLinespacing(0);
+    dialValueBBuffer[0] = 0;
+    dialValueB.setWildcard(dialValueBBuffer);
+    dialValueB.setTypedText(touchgfx::TypedText(T___SINGLEUSE_DVB));
+    add(dialValueB);
+
+    dialLabelB.setPosition(186, 302, 100, 26);
+    dialLabelB.setColor(touchgfx::Color::getColorFromRGB(170, 180, 200));
+    dialLabelB.setLinespacing(0);
+    dialLabelB.setTypedText(touchgfx::TypedText(T___SINGLEUSE_DLB));
+    add(dialLabelB);
+
+    ledHeading.setPosition(12, 366, 296, 26);
     ledHeading.setColor(touchgfx::Color::getColorFromRGB(170, 180, 200));
     ledHeading.setLinespacing(0);
+    ledHeadingBuffer[0] = 0;
+    ledHeading.setWildcard(ledHeadingBuffer);
     ledHeading.setTypedText(touchgfx::TypedText(T___SINGLEUSE_LEDH));
     add(ledHeading);
 
-    ledButtonGreen.setPosition(12, 360, 92, 108);
+    ledButtonGreen.setPosition(12, 396, 71, 76);
     ledButtonGreen.setColor(touchgfx::Color::getColorFromRGB(40, 52, 84));
     add(ledButtonGreen);
 
-    ledButtonBlue.setPosition(114, 360, 92, 108);
+    ledButtonBlue.setPosition(87, 396, 71, 76);
     ledButtonBlue.setColor(touchgfx::Color::getColorFromRGB(40, 52, 84));
     add(ledButtonBlue);
 
-    ledButtonRed.setPosition(216, 360, 92, 108);
+    ledButtonRed.setPosition(162, 396, 71, 76);
     ledButtonRed.setColor(touchgfx::Color::getColorFromRGB(40, 52, 84));
     add(ledButtonRed);
 
-    ledLabelGreen.setPosition(12, 384, 92, 26);
+    ledButtonMode.setPosition(237, 396, 71, 76);
+    ledButtonMode.setColor(touchgfx::Color::getColorFromRGB(40, 52, 84));
+    add(ledButtonMode);
+
+    ledLabelGreen.setPosition(12, 404, 71, 26);
     ledLabelGreen.setColor(touchgfx::Color::getColorFromRGB(255, 255, 255));
     ledLabelGreen.setLinespacing(0);
     ledLabelGreen.setTypedText(touchgfx::TypedText(T___SINGLEUSE_LBLG));
     add(ledLabelGreen);
 
-    ledLabelBlue.setPosition(114, 384, 92, 26);
+    ledLabelBlue.setPosition(87, 404, 71, 26);
     ledLabelBlue.setColor(touchgfx::Color::getColorFromRGB(255, 255, 255));
     ledLabelBlue.setLinespacing(0);
     ledLabelBlue.setTypedText(touchgfx::TypedText(T___SINGLEUSE_LBLB));
     add(ledLabelBlue);
 
-    ledLabelRed.setPosition(216, 384, 92, 26);
+    ledLabelRed.setPosition(162, 404, 71, 26);
     ledLabelRed.setColor(touchgfx::Color::getColorFromRGB(255, 255, 255));
     ledLabelRed.setLinespacing(0);
     ledLabelRed.setTypedText(touchgfx::TypedText(T___SINGLEUSE_LBLR));
     add(ledLabelRed);
 
-    ledStateGreen.setPosition(12, 420, 92, 26);
+    ledLabelMode.setPosition(237, 404, 71, 26);
+    ledLabelMode.setColor(touchgfx::Color::getColorFromRGB(255, 255, 255));
+    ledLabelMode.setLinespacing(0);
+    ledLabelMode.setTypedText(touchgfx::TypedText(T___SINGLEUSE_LBLM));
+    add(ledLabelMode);
+
+    ledStateGreen.setPosition(12, 438, 71, 26);
     ledStateGreen.setColor(touchgfx::Color::getColorFromRGB(255, 255, 255));
     ledStateGreen.setLinespacing(0);
     ledStateGreenBuffer[0] = 0;
@@ -133,7 +173,7 @@ Screen1ViewBase::Screen1ViewBase()
     ledStateGreen.setTypedText(touchgfx::TypedText(T___SINGLEUSE_STG0));
     add(ledStateGreen);
 
-    ledStateBlue.setPosition(114, 420, 92, 26);
+    ledStateBlue.setPosition(87, 438, 71, 26);
     ledStateBlue.setColor(touchgfx::Color::getColorFromRGB(255, 255, 255));
     ledStateBlue.setLinespacing(0);
     ledStateBlueBuffer[0] = 0;
@@ -141,13 +181,21 @@ Screen1ViewBase::Screen1ViewBase()
     ledStateBlue.setTypedText(touchgfx::TypedText(T___SINGLEUSE_STB0));
     add(ledStateBlue);
 
-    ledStateRed.setPosition(216, 420, 92, 26);
+    ledStateRed.setPosition(162, 438, 71, 26);
     ledStateRed.setColor(touchgfx::Color::getColorFromRGB(255, 255, 255));
     ledStateRed.setLinespacing(0);
     ledStateRedBuffer[0] = 0;
     ledStateRed.setWildcard(ledStateRedBuffer);
     ledStateRed.setTypedText(touchgfx::TypedText(T___SINGLEUSE_STR0));
     add(ledStateRed);
+
+    ledStateMode.setPosition(237, 438, 71, 26);
+    ledStateMode.setColor(touchgfx::Color::getColorFromRGB(255, 255, 255));
+    ledStateMode.setLinespacing(0);
+    ledStateModeBuffer[0] = 0;
+    ledStateMode.setWildcard(ledStateModeBuffer);
+    ledStateMode.setTypedText(touchgfx::TypedText(T___SINGLEUSE_STM0));
+    add(ledStateMode);
 }
 
 Screen1ViewBase::~Screen1ViewBase()

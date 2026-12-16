@@ -36,24 +36,31 @@ protected:
     touchgfx::TextAreaWithOneWildcard statusText;
     touchgfx::TextAreaWithOneWildcard clockText;
     touchgfx::TextAreaWithOneWildcard cpuText;
+    touchgfx::TextAreaWithOneWildcard ramText;
     touchgfx::BoxWithBorder graphBackground;
     touchgfx::GraphScroll<60> cpuGraph;
     touchgfx::GraphElementGridY cpuGraphMajorYAxisGrid;
     touchgfx::GraphElementLine cpuGraphLine1;
     touchgfx::PainterRGB565 cpuGraphLine1Painter;
-    touchgfx::TextAreaWithOneWildcard ramText;
     touchgfx::Box ramBarBackground;
     touchgfx::Box ramBar;
-    touchgfx::TextArea ledHeading;
+    touchgfx::TextAreaWithOneWildcard dialValueA;
+    touchgfx::TextArea dialLabelA;
+    touchgfx::TextAreaWithOneWildcard dialValueB;
+    touchgfx::TextArea dialLabelB;
+    touchgfx::TextAreaWithOneWildcard ledHeading;
     touchgfx::Box ledButtonGreen;
     touchgfx::Box ledButtonBlue;
     touchgfx::Box ledButtonRed;
+    touchgfx::Box ledButtonMode;
     touchgfx::TextArea ledLabelGreen;
     touchgfx::TextArea ledLabelBlue;
     touchgfx::TextArea ledLabelRed;
+    touchgfx::TextArea ledLabelMode;
     touchgfx::TextAreaWithOneWildcard ledStateGreen;
     touchgfx::TextAreaWithOneWildcard ledStateBlue;
     touchgfx::TextAreaWithOneWildcard ledStateRed;
+    touchgfx::TextAreaWithOneWildcard ledStateMode;
 
     /*
      * Wildcard Buffers
@@ -66,12 +73,20 @@ protected:
     touchgfx::Unicode::UnicodeChar cpuTextBuffer[CPUTEXT_SIZE];
     static const uint16_t RAMTEXT_SIZE = 5;
     touchgfx::Unicode::UnicodeChar ramTextBuffer[RAMTEXT_SIZE];
+    static const uint16_t DIALVALUEA_SIZE = 6;
+    touchgfx::Unicode::UnicodeChar dialValueABuffer[DIALVALUEA_SIZE];
+    static const uint16_t DIALVALUEB_SIZE = 6;
+    touchgfx::Unicode::UnicodeChar dialValueBBuffer[DIALVALUEB_SIZE];
+    static const uint16_t LEDHEADING_SIZE = 32;
+    touchgfx::Unicode::UnicodeChar ledHeadingBuffer[LEDHEADING_SIZE];
     static const uint16_t LEDSTATEGREEN_SIZE = 5;
     touchgfx::Unicode::UnicodeChar ledStateGreenBuffer[LEDSTATEGREEN_SIZE];
     static const uint16_t LEDSTATEBLUE_SIZE = 5;
     touchgfx::Unicode::UnicodeChar ledStateBlueBuffer[LEDSTATEBLUE_SIZE];
     static const uint16_t LEDSTATERED_SIZE = 5;
     touchgfx::Unicode::UnicodeChar ledStateRedBuffer[LEDSTATERED_SIZE];
+    static const uint16_t LEDSTATEMODE_SIZE = 5;
+    touchgfx::Unicode::UnicodeChar ledStateModeBuffer[LEDSTATEMODE_SIZE];
 
 private:
 

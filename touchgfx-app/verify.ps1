@@ -1,8 +1,10 @@
 # Checks the running TouchGFX app over ST-LINK without touching the screen:
 #  - reads pc_link (lines received from the PC, CPU/RAM/time, LED state, UI ticks)
 #  - optionally "presses" an LED button:  -Press 1|2|3  (green, blue, red)
+#  - reads input_link (I2C NeoKey + encoders) and can fake them:
+#      -Key 1..4   -TurnA n   -TurnB n   -PushDial 1|2   (n = detents, negative = anticlockwise)
 #  - saves what the display is showing (the framebuffer in SRAM) as screen.png
-param([int]$Press = 0, [switch]$Swap, [string]$Png = "$PSScriptRoot\screen.png")
+param([int]$Press = 0, [int]$Key = 0, [int]$TurnA = 0, [int]$TurnB = 0, [int]$PushDial = 0, [switch]$Swap, [string]$Png = "$PSScriptRoot\screen.png")
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
@@ -13,7 +15,8 @@ $elf = "$PSScriptRoot\TouchGFX\build\bin\intflash.elf"
 
 $syms = & $nm $elf
 $pcl = [Convert]::ToUInt32(((($syms | Select-String ' pc_link$').Line) -split ' ')[0], 16)
-$fb  = 0x20011dc8   # TouchGFX_Framebuffer section (320 x 480 x RGB565), see application.map
+$inl = [Convert]::ToUInt32(((($syms | Select-String ' input_link$').Line) -split ' ')[0], 16)
+$fb  = [Convert]::ToUInt32(((($syms | Select-String 'frameBufE$').Line) -split ' ')[0], 16)   # 320 x 480 RGB565
 
 function Read-Bytes([uint32]$addr, [int]$n) {
   $lines = & $cli -c port=SWD mode=HOTPLUG -r8 ('0x{0:X8}' -f $addr) $n | Select-String '^0x[0-9A-F]+ :'
@@ -39,6 +42,30 @@ if ($Press -ge 1 -and $Press -le 3) {
   "After pressing button $Press :"
   Show-Link | Format-List
 }
+
+function Show-Input {
+  $d = Read-Bytes $inl 56
+  $p = $d[12]
+  [pscustomobject]@{
+    inputMagic = '0x{0:X8}' -f [BitConverter]::ToUInt32($d, 0)
+    polls      = [BitConverter]::ToUInt32($d, 4)
+    i2cErrors  = [BitConverter]::ToUInt32($d, 8)
+    boards     = 'keys={0} dialA={1} dialB={2}' -f ($p -band 1), (($p -shr 1) -band 1), (($p -shr 2) -band 1)
+    keysHeld   = '0x{0:X}' -f $d[13]
+    dialPos    = '{0} {1}' -f [BitConverter]::ToInt32($d, 16), [BitConverter]::ToInt32($d, 20)
+    keyRgb     = (0..3 | ForEach-Object { '{0:X6}' -f [BitConverter]::ToUInt32($d, 24 + 4 * $_) }) -join ' '
+    dialRgb    = (0..1 | ForEach-Object { '{0:X6}' -f [BitConverter]::ToUInt32($d, 40 + 4 * $_) }) -join ' '
+  }
+}
+function Write-Byte([uint32]$addr, [int]$v) {
+  & $cli -c port=SWD mode=HOTPLUG -w8 ('0x{0:X8}' -f $addr) ('0x{0:X2}' -f ($v -band 0xFF)) | Out-Null
+}
+Show-Input | Format-List
+if ($Key -ge 1 -and $Key -le 4) { Write-Byte ($inl + 52) $Key; Start-Sleep -Milliseconds 300; "After key $Key :" }
+if ($TurnA) { Write-Byte ($inl + 53) $TurnA; Start-Sleep -Milliseconds 300; "After turning dial A by $TurnA :" }
+if ($TurnB) { Write-Byte ($inl + 54) $TurnB; Start-Sleep -Milliseconds 300; "After turning dial B by $TurnB :" }
+if ($PushDial -eq 1 -or $PushDial -eq 2) { Write-Byte ($inl + 55) $PushDial; Start-Sleep -Milliseconds 300; "After pushing dial $PushDial :" }
+if ($Key -or $TurnA -or $TurnB -or $PushDial) { Show-Input | Format-List; Show-Link | Format-List }
 
 $raw = "$env:TEMP\tgfx_fb.bin"
 & $cli -c port=SWD mode=HOTPLUG -u ('0x{0:X8}' -f $fb) 307200 $raw | Out-Null
