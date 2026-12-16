@@ -119,20 +119,23 @@ static int neo_setup(uint8_t addr, uint8_t pin, uint16_t bytes)
 
 static int neo_show(uint8_t addr, const volatile uint32_t *rgb, uint8_t count)
 {
-  uint8_t d[2 + 3 * 4];
-  d[0] = 0;   /* buffer offset */
-  d[1] = 0;
+  /* Set the strip length again (cheap, and survives a board reset), then
+   * write each pixel at its own buffer offset, then latch. */
+  uint16_t bytes = (uint16_t)(3 * count);
+  uint8_t len[2] = { (uint8_t)(bytes >> 8), (uint8_t)bytes };
+  if (ss_write(addr, SS_NEOPIXEL, SS_NEO_LEN, len, 2)) return -1;
   for (uint8_t i = 0; i < count; i++)
   {
     uint32_t c = rgb[i];
-    d[2 + 3 * i] = (uint8_t)(c >> 8);    /* G */
-    d[3 + 3 * i] = (uint8_t)(c >> 16);   /* R */
-    d[4 + 3 * i] = (uint8_t)c;           /* B */
+    uint16_t off = (uint16_t)(3 * i);
+    uint8_t d[5] = { (uint8_t)(off >> 8), (uint8_t)off,
+                     (uint8_t)(c >> 8),     /* G */
+                     (uint8_t)(c >> 16),    /* R */
+                     (uint8_t)c };          /* B */
+    if (ss_write(addr, SS_NEOPIXEL, SS_NEO_BUF, d, 5)) return -1;
   }
-  if (ss_write(addr, SS_NEOPIXEL, SS_NEO_BUF, d, (uint8_t)(2 + 3 * count))) return -1;
   return ss_write(addr, SS_NEOPIXEL, SS_NEO_SHOW, 0, 0);
 }
-
 static int probe(uint8_t addr, int slot)
 {
   uint8_t id = 0;
