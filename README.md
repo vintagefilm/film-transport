@@ -19,6 +19,21 @@ and PG2 to show the three LEDs lighting in turn (`-NoFlash` only reads).
 LD3 (PG2) is on port G, which is powered from VDDIO2, so the code enables it
 with `HAL_PWREx_EnableVddIO2()`.
 
+## Riverdi 3.5" display demo (`lcd-demo/`)
+
+For the **Riverdi RVA35HI-NUCLEO144A** display kit plugged onto the board
+(ILI9488 controller, 320 x 480, used here in landscape). The panel is driven
+over an 8-bit 8080 bus by the FMC: DB0..7 on PD14 PD15 PD0 PD1 PE7 PE8 PE9
+PE10, CS = PD7 (NE1), WR = PD5, RD = PD4, RS = PE4 (FMC_A20), RESET = PE11,
+backlight = PB8. Pinout from Riverdi's datasheet rev 1.1; other display
+revisions moved some pins.
+
+It shows "Hello from Claude!", eight colour bars (white, yellow, cyan, green,
+magenta, red, blue, black) and an uptime counter. `flash-and-verify.ps1` flashes
+it and reads a diagnostics struct back over the ST-LINK: the controller ID
+(`00 94 88`), the power mode, and one pixel read back from each colour bar.
+Output: `lcd-demo.bin`.
+
 The HAL, CMSIS device and CMSIS core files are git submodules pinned to ST's
 releases (HAL v1.6.3, CMSIS device v1.4.3). Clone with
 `git clone --recursive`, or run `git submodule update --init`.
