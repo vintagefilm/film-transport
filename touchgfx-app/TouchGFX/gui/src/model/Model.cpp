@@ -13,7 +13,7 @@ static const uint8_t ZOOM_MIN = 10;
 
 Model::Model()
     : modelListener(0), leds(0), lastLines(0), linkAlive(false),
-      hueDeg(200), zoomPct(100), modeIndex(0), rainbowOn(false), present(0), started(false)
+      hueDeg(200), zoomPct(100), modeIndex(0), rainbowOn(false), present(0), started(false), heldKeys(0)
 {
     lastDialPos[0] = 0;
     lastDialPos[1] = 0;
@@ -108,6 +108,12 @@ void Model::tick()
         pushNeoPixels();
     }
 
+    if (input_link.keys != heldKeys)
+    {
+        heldKeys = input_link.keys;
+        pushNeoPixels();
+    }
+
     __disable_irq();
     uint8_t keyPresses = input_link.key_presses;
     input_link.key_presses = 0;
@@ -184,9 +190,17 @@ void Model::pushNeoPixels()
     uint32_t hueRgb = hueToRgb(hueDeg);
     for (uint8_t i = 0; i < 3; i++)
     {
-        input_link.key_rgb[i] = isLedOn(i) ? dim(ledRgb[i], 2) : 0x040404u;
+        input_link.key_rgb[i] = isLedOn(i) ? dim(ledRgb[i], 1) : dim(ledRgb[i], 4);
     }
-    input_link.key_rgb[3] = dim(hueRgb, 2);
+    input_link.key_rgb[3] = dim(hueRgb, 1);
+    /* a key glows white while it is held down */
+    for (uint8_t i = 0; i < 4; i++)
+    {
+        if (heldKeys & (1u << i))
+        {
+            input_link.key_rgb[i] = 0x707070u;
+        }
+    }
     input_link.dial_rgb[0] = dim(hueRgb, 2);
     uint32_t z = (uint32_t)zoomPct * 160u / 100u;   /* brighter = zoomed out */
     input_link.dial_rgb[1] = (z << 16) | ((z / 3) << 8);

@@ -53,6 +53,7 @@ protected:
     uint8_t present;
     int32_t lastDialPos[2];
     bool started;
+    uint8_t heldKeys;
 };
 
 #endif // MODEL_HPP

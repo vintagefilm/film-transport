@@ -36,6 +36,13 @@ typedef struct
   int8_t   debug_turn_a;   /* write a step count over ST-LINK to "turn" dial A         */
   int8_t   debug_turn_b;   /* ... dial B                                               */
   uint8_t  debug_dial;     /* write 1 or 2 to "press" a dial knob                      */
+  /* diagnostics, read over ST-LINK */
+  uint8_t  hw_id[3];       /* seesaw HW_ID of keys, dial A, dial B (0 = not found)     */
+  uint8_t  scan_count;     /* addresses that answered in the last bus scan             */
+  int32_t  dial_raw[2];    /* encoder POSITION register as last read                   */
+  uint32_t dial_bulk[2];   /* GPIO bulk of each encoder                                */
+  uint32_t key_bulk;       /* GPIO bulk of the NeoKey                                  */
+  uint8_t  scan[16];       /* first addresses that answered the bus scan               */
 } input_link_t;
 
 extern volatile input_link_t input_link;
