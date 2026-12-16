@@ -34,37 +34,59 @@ static void i2c3_init(void);
 #define DIAL_SW     (1u << 24)     /* encoder push switch */
 #define DIAL_NEO_PIN 6
 
+/* A transfer failed. A missing board just NACKs; if the bus is left busy,
+ * free it and start the peripheral again. */
+static void i2c_failed(void)
+{
+  input_link.i2c_errors++;
+  if (__HAL_I2C_GET_FLAG(&hi2c3, I2C_FLAG_BUSY) || hi2c3.State != HAL_I2C_STATE_READY)
+  {
+    HAL_I2C_DeInit(&hi2c3);
+    i2c3_init();
+  }
+}
+
+/* seesaw wants >= 250 us between the register write and the read, and
+ * some breathing room between transfers. osDelay(2) is at least 1 ms. */
+#define SS_GAP() osDelay(2)
+
 static int ss_write(uint8_t addr, uint8_t base, uint8_t reg, const uint8_t *data, uint8_t n)
 {
   uint8_t buf[2 + 16];
   buf[0] = base;
   buf[1] = reg;
   for (uint8_t i = 0; i < n; i++) buf[2 + i] = data[i];
-  if (HAL_I2C_Master_Transmit(&hi2c3, (uint16_t)(addr << 1), buf, (uint16_t)(2 + n), 10) != HAL_OK)
+  for (int attempt = 0; attempt < 2; attempt++)
   {
-    input_link.i2c_errors++;
-    return -1;
+    if (HAL_I2C_Master_Transmit(&hi2c3, (uint16_t)(addr << 1), buf, (uint16_t)(2 + n), 20) == HAL_OK)
+    {
+      SS_GAP();
+      return 0;
+    }
+    i2c_failed();
+    SS_GAP();
   }
-  return 0;
+  return -1;
 }
 
 static int ss_read(uint8_t addr, uint8_t base, uint8_t reg, uint8_t *data, uint8_t n)
 {
   uint8_t cmd[2] = { base, reg };
-  if (HAL_I2C_Master_Transmit(&hi2c3, (uint16_t)(addr << 1), cmd, 2, 10) != HAL_OK)
+  for (int attempt = 0; attempt < 2; attempt++)
   {
-    input_link.i2c_errors++;
-    return -1;
+    if (HAL_I2C_Master_Transmit(&hi2c3, (uint16_t)(addr << 1), cmd, 2, 20) == HAL_OK)
+    {
+      SS_GAP();
+      if (HAL_I2C_Master_Receive(&hi2c3, (uint16_t)(addr << 1), data, n, 20) == HAL_OK)
+      {
+        return 0;
+      }
+    }
+    i2c_failed();
+    SS_GAP();
   }
-  osDelay(1);   /* seesaw needs a moment before the data is ready */
-  if (HAL_I2C_Master_Receive(&hi2c3, (uint16_t)(addr << 1), data, n, 10) != HAL_OK)
-  {
-    input_link.i2c_errors++;
-    return -1;
-  }
-  return 0;
+  return -1;
 }
-
 static int ss_write32(uint8_t addr, uint8_t base, uint8_t reg, uint32_t v)
 {
   uint8_t d[4] = { (uint8_t)(v >> 24), (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v };
@@ -108,7 +130,6 @@ static int neo_show(uint8_t addr, const volatile uint32_t *rgb, uint8_t count)
     d[4 + 3 * i] = (uint8_t)c;           /* B */
   }
   if (ss_write(addr, SS_NEOPIXEL, SS_NEO_BUF, d, (uint8_t)(2 + 3 * count))) return -1;
-  osDelay(1);
   return ss_write(addr, SS_NEOPIXEL, SS_NEO_SHOW, 0, 0);
 }
 
