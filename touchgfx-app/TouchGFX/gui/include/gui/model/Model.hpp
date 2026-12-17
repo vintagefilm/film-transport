@@ -29,9 +29,14 @@ public:
         ACT_STEP_REV,
         ACT_FWD,          /* moving -> play forward, otherwise step one frame forward */
         ACT_REV,          /* moving -> play reverse, otherwise step one frame back */
-        ACT_TENSION,      /* film tension on / off */
+        ACT_TENSION,      /* film tension on / off (screen) */
+        ACT_LAMP,         /* preview lamp on / off (screen) */
+        ACT_PLAY_REV_PAUSE, /* playing reverse -> pause, otherwise play reverse */
         ACT_COUNT
     };
+
+    /* why the film may not move */
+    enum Block { BLOCK_NONE = 0, BLOCK_NO_TENSION, BLOCK_LAMP_ON };
 
     static const int16_t FRAMING_LIMIT = 500;
     static const uint16_t EXPOSURE_MAX = 1000;
@@ -52,6 +57,8 @@ public:
     uint8_t inputsPresent() const { return present; }
     bool machineAlive() const { return linkAlive; }
     bool tension() const { return tensionOn; }
+    bool lamp() const { return lampOn; }
+    uint8_t interlock() const;
 
     static bool isMoving(uint8_t transport);
 
@@ -63,6 +70,7 @@ protected:
     void readDials();
     void readMachine(uint32_t now);
     void setTension(bool on);
+    void setLamp(bool on);
     void pushNeoPixels();
 
     ModelListener* modelListener;
@@ -80,6 +88,7 @@ protected:
     uint32_t keyDownTick[16];
 
     bool tensionOn;
+    bool lampOn;
     bool linkAlive;
     uint32_t lastTelemetry;
 };

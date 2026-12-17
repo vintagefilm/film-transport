@@ -9,19 +9,19 @@
 
 namespace
 {
-const int16_t DIAL_RADIUS = 42;
-const int16_t DIAL_LINE = 8;
+const int16_t DIAL_RADIUS = 38;
+const int16_t DIAL_LINE = 7;
 const int16_t DIAL_HALF = 135;     /* the track runs from -135 to +135 degrees, 0 = up */
 const int16_t DIAL_A_X = 78;
 const int16_t DIAL_B_X = 402;
-const int16_t DIAL_Y = 194;
+const int16_t DIAL_Y = 206;
 
 /* The dials need more canvas memory than the designer's default. */
 uint8_t bigCanvasBuffer[12000];
 
 /* Touch buttons, left to right. */
 const uint8_t BUTTON_ACTION[Screen1View::BUTTON_COUNT] = {
-    Model::ACT_FAST_REV, Model::ACT_STEP_REV, Model::ACT_PLAY_REV, Model::ACT_STOP,
+    Model::ACT_FAST_REV, Model::ACT_STEP_REV, Model::ACT_PLAY_REV_PAUSE, Model::ACT_STOP,
     Model::ACT_PLAY_PAUSE, Model::ACT_STEP_FWD, Model::ACT_FAST_FWD
 };
 const char* const BUTTON_TEXT[Screen1View::BUTTON_COUNT] = { "<<", "<|", "<", "STOP", ">", "|>", ">>" };
@@ -30,7 +30,7 @@ const uint8_t STEP_FWD_BUTTON = 5;
 const uint8_t NO_BUTTON = 0xFF;
 
 /* Machine status lamps: TELEMETRY flag bit i lights lamp i. */
-const char* const LAMP_TEXT[Screen1View::LAMP_COUNT] = { "MOTOR", "LAMP", "TENSION", "LIMIT" };
+const char* const LAMP_TEXT[Screen1View::LAMP_COUNT] = { "MOTOR", "PREVIEW", "TENSION", "LIMIT" };
 
 touchgfx::colortype rgb(uint8_t r, uint8_t g, uint8_t b)
 {
@@ -90,7 +90,7 @@ void setText(touchgfx::Unicode::UnicodeChar* buf, uint16_t size, const char* s)
 
 Screen1View::Screen1View()
     : transport(TRANSPORT_STOP), machineTransport(0xFF), lastStep(0), linkAlive(false),
-      flashButton(NO_BUTTON), flashTicks(0), tensionWanted(false), machineFlags(0)
+      flashButton(NO_BUTTON), flashTicks(0), tensionWanted(false), lampWanted(false), blocked(0), machineFlags(0)
 {
 }
 
@@ -146,15 +146,19 @@ void Screen1View::setupScreen()
         add(lampLabels[i]);
     }
 
-    /* TENSION, top left, where the title was: shows the state, touch toggles it */
-    title.setVisible(false);
-    tensionBox.setPosition(4, 3, 170, 28);
-    add(tensionBox);
-    tensionText.setTypedText(touchgfx::TypedText(T___SINGLEUSE_INPT));
-    tensionText.setWildcard(tensionBuffer);
-    tensionText.setPosition(4, 5, 170, 26);
-    add(tensionText);
+    /* TENSION above the framing dial, preview LAMP above the exposure dial.
+     * Both are screen buttons: touch toggles them. */
+    setupScreenButton(tensionBox, tensionText, tensionBuffer, 8);
+    setupScreenButton(lampBox, lampText, lampBuffer, 342);
     paintTension();
+    paintLamp();
+
+    /* make room for those buttons: narrower state line, smaller dials lower down */
+    stateText.setPosition(140, 124, 200, 26);
+    dialValueA.setPosition(DIAL_A_X - 60, DIAL_Y - 18, 120, 26);
+    dialValueB.setPosition(DIAL_B_X - 60, DIAL_Y - 18, 120, 26);
+    dialLabelA.setPosition(DIAL_A_X - 60, DIAL_Y + 8, 120, 14);
+    dialLabelB.setPosition(DIAL_B_X - 60, DIAL_Y + 8, 120, 14);
     setupDial(dialA, DIAL_A_X, DIAL_Y);
     setupDial(dialB, DIAL_B_X, DIAL_Y);
     /* the value texts sit inside the dials, so draw them on top */
@@ -162,6 +166,10 @@ void Screen1View::setupScreen()
     remove(dialValueB);
     add(dialValueA);
     add(dialValueB);
+    remove(dialLabelA);
+    remove(dialLabelB);
+    add(dialLabelA);
+    add(dialLabelB);
 }
 
 void Screen1View::tearDownScreen()
@@ -219,6 +227,11 @@ void Screen1View::handleClickEvent(const ClickEvent& evt)
         presenter->buttonPressed(Model::ACT_TENSION);
         return;
     }
+    if (lampBox.getRect().intersect(evt.getX(), evt.getY()))
+    {
+        presenter->buttonPressed(Model::ACT_LAMP);
+        return;
+    }
     for (uint8_t i = 0; i < BUTTON_COUNT; i++)
     {
         if (buttons[i]->getRect().intersect(evt.getX(), evt.getY()))
@@ -248,8 +261,11 @@ void Screen1View::showTransport(uint8_t t, int8_t step)
         flashTicks = 12;   /* about 0.2 s */
     }
     /* the PLAY button turns into PAUSE while the film moves */
-    setText(buttonBuffers[4], BUTTONLABEL4_SIZE, Model::isMoving(t) ? "||" : ">");
+    setText(buttonBuffers[4], BUTTONLABEL4_SIZE, t == TRANSPORT_PLAY ? "||" : ">");
     buttonLabels[4]->invalidate();
+    setText(buttonBuffers[2], BUTTONLABEL2_SIZE, t == TRANSPORT_PLAY_REV ? "||" : "<");
+    buttonLabels[2]->invalidate();
+    blocked = 0;
     paintButtons();
     showState();
 }
@@ -275,6 +291,13 @@ void Screen1View::paintButtons()
 
 void Screen1View::showState()
 {
+    if (blocked)
+    {
+        setText(stateTextBuffer, STATETEXT_SIZE, blocked == Model::BLOCK_NO_TENSION ? "NO TENSION" : "PREVIEW LAMP ON");
+        stateText.setColor(rgb(240, 170, 30));
+        stateText.invalidate();
+        return;
+    }
     if (lastStep)
     {
         Unicode::snprintf(stateTextBuffer, STATETEXT_SIZE, lastStep > 0 ? "STEP +%d" : "STEP %d", lastStep);
@@ -340,6 +363,7 @@ void Screen1View::showMachineLink(bool alive)
 {
     linkAlive = alive;
     paintTension();
+    paintLamp();
     setText(statusTextBuffer, STATUSTEXT_SIZE, alive ? "MACHINE OK" : "NO MACHINE");
     statusText.setColor(alive ? rgb(80, 220, 120) : rgb(255, 200, 0));
     statusText.invalidate();
@@ -397,6 +421,7 @@ void Screen1View::showTelemetry(int32_t frame, uint16_t fpsX100, uint16_t flags,
     {
         machineFlags = flags;
         paintTension();
+        paintLamp();
     }
 
     if (mt != machineTransport)
@@ -409,7 +434,9 @@ void Screen1View::showTelemetry(int32_t frame, uint16_t fpsX100, uint16_t flags,
 void Screen1View::showTension(bool on)
 {
     tensionWanted = on;
+    blocked = 0;
     paintTension();
+    showState();
 }
 
 /* Off: grey. Asked for: amber until the machine reports the film is taut,
@@ -419,7 +446,7 @@ void Screen1View::paintTension()
     bool confirmed = linkAlive && (machineFlags & ML_FLAG_TENSION);
     if (!tensionWanted)
     {
-        setText(tensionBuffer, 16, confirmed ? "TENSION OFF..." : "NO TENSION");
+        setText(tensionBuffer, 16, "NO TENSION");
         tensionBox.setColor(rgb(40, 48, 66));
         tensionText.setColor(rgb(170, 178, 196));
     }
@@ -437,4 +464,48 @@ void Screen1View::paintTension()
     }
     tensionBox.invalidate();
     tensionText.invalidate();
+}
+void Screen1View::setupScreenButton(touchgfx::Box& box, touchgfx::TextAreaWithOneWildcard& text,
+                                    touchgfx::Unicode::UnicodeChar* buffer, int16_t x)
+{
+    box.setPosition(x, 124, 130, 30);
+    add(box);
+    text.setTypedText(touchgfx::TypedText(T___SINGLEUSE_INPT));
+    text.setWildcard(buffer);
+    text.setPosition(x, 127, 130, 26);
+    add(text);
+}
+
+void Screen1View::showLamp(bool on)
+{
+    lampWanted = on;
+    blocked = 0;
+    paintLamp();
+    showState();
+}
+
+/* The preview lamp: grey when off, soft yellow when on (amber until the machine reports it). */
+void Screen1View::paintLamp()
+{
+    bool confirmed = linkAlive && (machineFlags & ML_FLAG_LAMP);
+    setText(lampBuffer, 16, lampWanted ? "LAMP ON" : "LAMP OFF");
+    if (!lampWanted)
+    {
+        lampBox.setColor(rgb(40, 48, 66));
+        lampText.setColor(rgb(170, 178, 196));
+    }
+    else
+    {
+        lampBox.setColor(confirmed ? rgb(250, 220, 110) : rgb(240, 170, 30));
+        lampText.setColor(rgb(20, 20, 20));
+    }
+    lampBox.invalidate();
+    lampText.invalidate();
+}
+
+/* A transport key was pressed while the film may not move: say why. */
+void Screen1View::showBlocked(uint8_t reason)
+{
+    blocked = reason;
+    showState();
 }

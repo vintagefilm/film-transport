@@ -23,13 +23,13 @@
       <Text Id="__SingleUse_DVA" Alignment="Center" TypographyId="Default">
         <Translation Language="GB">&lt;&gt;</Translation>
       </Text>
-      <Text Id="__SingleUse_DLA" Alignment="Center" TypographyId="Default">
+      <Text Id="__SingleUse_DLA" Alignment="Center" TypographyId="Small">
         <Translation Language="GB">FRAMING</Translation>
       </Text>
       <Text Id="__SingleUse_DVB" Alignment="Center" TypographyId="Default">
         <Translation Language="GB">&lt;&gt;</Translation>
       </Text>
-      <Text Id="__SingleUse_DLB" Alignment="Center" TypographyId="Default">
+      <Text Id="__SingleUse_DLB" Alignment="Center" TypographyId="Small">
         <Translation Language="GB">EXPOSURE</Translation>
       </Text>
       <Text Id="__SingleUse_INDH" Alignment="Center" TypographyId="Default">

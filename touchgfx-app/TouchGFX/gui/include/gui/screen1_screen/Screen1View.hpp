@@ -25,6 +25,8 @@ public:
     void showInputs(uint8_t present);
     void showMachineLink(bool alive);
     void showTension(bool on);
+    void showLamp(bool on);
+    void showBlocked(uint8_t reason);
     void showTelemetry(int32_t frame, uint16_t fpsX100, uint16_t flags, uint8_t machineTransport);
 
 protected:
@@ -42,6 +44,9 @@ protected:
     void showState();
     void paintButtons();
     void paintTension();
+    void paintLamp();
+    void setupScreenButton(touchgfx::Box& box, touchgfx::TextAreaWithOneWildcard& text,
+                           touchgfx::Unicode::UnicodeChar* buffer, int16_t x);
 
     Dial dialA;
     Dial dialB;
@@ -51,7 +56,12 @@ protected:
     touchgfx::Box tensionBox;
     touchgfx::TextAreaWithOneWildcard tensionText;
     touchgfx::Unicode::UnicodeChar tensionBuffer[16];
+    touchgfx::Box lampBox;
+    touchgfx::TextAreaWithOneWildcard lampText;
+    touchgfx::Unicode::UnicodeChar lampBuffer[16];
     bool tensionWanted;
+    bool lampWanted;
+    uint8_t blocked;
     uint16_t machineFlags;
     touchgfx::Box* buttons[BUTTON_COUNT];
     touchgfx::TextAreaWithOneWildcard* buttonLabels[BUTTON_COUNT];

@@ -8,13 +8,13 @@
 /* ------------------------------------------------------------------------
  * Key layout. One line per physical key: what a tap does and what holding
  * the key does (ACT_NONE = the key acts as soon as it is pressed). Keys 1-4
- * are the NeoKey with the lowest I2C address (0x30), keys 5-8 the next one
- * (0x34). Change this table to re-stack the functions.
+ * are the NeoKey with the lower I2C address (0x30), keys 5-8 the other one
+ * (0x34). To swap the boards, swap the two halves of the table.
  *
- *   1 FAST REV   2 STEP BACK   3 PLAY REV   4 STOP
- *   5 PLAY/PAUSE 6 STEP FWD    7 FAST FWD   8 TENSION (on/off)
+ *   0x30 (reverse board):  STOP   PLAY REV/PAUSE   STEP BACK   FAST REV
+ *   0x34 (forward board):  STOP   PLAY/PAUSE       STEP FWD    FAST FWD
  *
- * The same seven transport functions are the touch buttons, in the same order.
+ * TENSION and the preview LAMP are buttons on the screen only.
  * ---------------------------------------------------------------------- */
 namespace
 {
@@ -25,14 +25,14 @@ struct KeyBinding
 };
 
 const KeyBinding KEY_MAP[] = {
-    { Model::ACT_FAST_REV, Model::ACT_NONE },
+    { Model::ACT_STOP, Model::ACT_NONE },
+    { Model::ACT_PLAY_REV_PAUSE, Model::ACT_NONE },
     { Model::ACT_STEP_REV, Model::ACT_NONE },
-    { Model::ACT_PLAY_REV, Model::ACT_NONE },
+    { Model::ACT_FAST_REV, Model::ACT_NONE },
     { Model::ACT_STOP, Model::ACT_NONE },
     { Model::ACT_PLAY_PAUSE, Model::ACT_NONE },
     { Model::ACT_STEP_FWD, Model::ACT_NONE },
     { Model::ACT_FAST_FWD, Model::ACT_NONE },
-    { Model::ACT_TENSION, Model::ACT_NONE },
 };const uint8_t KEY_COUNT = sizeof(KEY_MAP) / sizeof(KEY_MAP[0]) < INPUT_MAX_KEYS ? sizeof(KEY_MAP) / sizeof(KEY_MAP[0]) : INPUT_MAX_KEYS;
 
 const uint32_t HOLD_MS = 450;          /* longer than this is a hold */
@@ -59,7 +59,7 @@ uint32_t dim(uint32_t rgb, uint8_t shift)
 Model::Model()
     : modelListener(0), transportState(TRANSPORT_STOP), direction(1),
       framingPos(0), exposureLevel(500), present(0), started(false),
-      heldKeys(0), holdPending(0), tensionOn(false), linkAlive(false), lastTelemetry(0)
+      heldKeys(0), holdPending(0), tensionOn(false), lampOn(false), linkAlive(false), lastTelemetry(0)
 {
     lastDialPos[0] = 0;
     lastDialPos[1] = 0;
@@ -239,26 +239,71 @@ void Model::readMachine(uint32_t now)
     }
 }
 
+/* The film may only move with tension on and the preview lamp off. */
+uint8_t Model::interlock() const
+{
+    if (!tensionOn)
+    {
+        return BLOCK_NO_TENSION;
+    }
+    if (lampOn)
+    {
+        return BLOCK_LAMP_ON;
+    }
+    return BLOCK_NONE;
+}
+
 void Model::doAction(uint8_t action)
 {
     switch (action)
     {
     case ACT_STOP:
         setTransport(TRANSPORT_STOP);
-        break;
+        return;
+    case ACT_TENSION:
+        setTension(!tensionOn);
+        return;
+    case ACT_LAMP:
+        setLamp(!lampOn);
+        return;
     case ACT_PLAY_PAUSE:
-        if (isMoving(transportState))
+        if (transportState == TRANSPORT_PLAY)
         {
             setTransport(TRANSPORT_PAUSE);
-        }
-        else
-        {
-            setTransport(TRANSPORT_PLAY);   /* always forward, like a deck */
+            return;
         }
         break;
+    case ACT_PLAY_REV_PAUSE:
+        if (transportState == TRANSPORT_PLAY_REV)
+        {
+            setTransport(TRANSPORT_PAUSE);
+            return;
+        }
+        break;
+    case ACT_NONE:
+        return;
+    default:
+        break;
+    }
+
+    /* everything below moves the film */
+    uint8_t block = interlock();
+    if (block != BLOCK_NONE)
+    {
+        if (modelListener)
+        {
+            modelListener->transportBlocked(block);
+        }
+        return;
+    }
+
+    switch (action)
+    {
+    case ACT_PLAY_PAUSE:
     case ACT_PLAY_FWD:
         setTransport(TRANSPORT_PLAY);
         break;
+    case ACT_PLAY_REV_PAUSE:
     case ACT_PLAY_REV:
         setTransport(TRANSPORT_PLAY_REV);
         break;
@@ -274,34 +319,18 @@ void Model::doAction(uint8_t action)
     case ACT_STEP_REV:
         step(-1);
         break;
-    case ACT_TENSION:
-        setTension(!tensionOn);
-        break;
     case ACT_FWD:
-        if (isMoving(transportState))
-        {
-            setTransport(TRANSPORT_PLAY);
-        }
-        else
-        {
-            step(1);
-        }
+        if (isMoving(transportState)) setTransport(TRANSPORT_PLAY);
+        else step(1);
         break;
     case ACT_REV:
-        if (isMoving(transportState))
-        {
-            setTransport(TRANSPORT_PLAY_REV);
-        }
-        else
-        {
-            step(-1);
-        }
+        if (isMoving(transportState)) setTransport(TRANSPORT_PLAY_REV);
+        else step(-1);
         break;
     default:
         break;
     }
 }
-
 void Model::setTransport(uint8_t t)
 {
     if (t >= TRANSPORT_COUNT)
@@ -358,6 +387,10 @@ void Model::controlsChanged()
 void Model::setTension(bool on)
 {
     tensionOn = on;
+    if (!on && isMoving(transportState))
+    {
+        setTransport(TRANSPORT_STOP);   /* no tension: the film must not move */
+    }
     machine_link.panel_flags = on ? (uint8_t)(machine_link.panel_flags | ML_PANEL_TENSION)
                                   : (uint8_t)(machine_link.panel_flags & ~ML_PANEL_TENSION);
     machine_link.panel_version++;
@@ -365,32 +398,40 @@ void Model::setTension(bool on)
     {
         modelListener->tensionChanged(on);
     }
-    pushNeoPixels();
 }
 
+void Model::setLamp(bool on)
+{
+    lampOn = on;
+    if (on && isMoving(transportState))
+    {
+        setTransport(TRANSPORT_STOP);   /* preview lamp on: the machine stands still */
+    }
+    machine_link.panel_flags = on ? (uint8_t)(machine_link.panel_flags | ML_PANEL_PREVIEW_LAMP)
+                                  : (uint8_t)(machine_link.panel_flags & ~ML_PANEL_PREVIEW_LAMP);
+    machine_link.panel_version++;
+    if (modelListener)
+    {
+        modelListener->lampChanged(on);
+    }
+}
 void Model::pushNeoPixels()
 {
     /* Each key glows dimly in its colour, brightly while its function is active. */
     static const uint32_t keyRgb[8] = {
-        0x2060FFu, 0x808080u, 0x2060FFu, 0xFF1010u,   /* FAST REV, STEP BACK, PLAY REV, STOP */
-        0x00FF40u, 0x808080u, 0x2060FFu, 0xFFA000u,   /* PLAY, STEP FWD, FAST FWD, TENSION   */
+        0xFF1010u, 0x2060FFu, 0x808080u, 0x2060FFu,   /* STOP, PLAY REV, STEP BACK, FAST REV */
+        0xFF1010u, 0x00FF40u, 0x808080u, 0x2060FFu,   /* STOP, PLAY, STEP FWD, FAST FWD      */
     };
+    bool stopped = transportState == TRANSPORT_STOP;
     bool lit[8] = {
-        transportState == TRANSPORT_FAST_REV,
-        false,
-        transportState == TRANSPORT_PLAY_REV,
-        transportState == TRANSPORT_STOP,
-        transportState == TRANSPORT_PLAY || transportState == TRANSPORT_PAUSE,
-        false,
-        transportState == TRANSPORT_FAST_FWD,
-        tensionOn,
+        stopped, transportState == TRANSPORT_PLAY_REV, false, transportState == TRANSPORT_FAST_REV,
+        stopped, transportState == TRANSPORT_PLAY, false, transportState == TRANSPORT_FAST_FWD,
     };
     for (uint8_t i = 0; i < INPUT_MAX_KEYS; i++)
     {
         uint32_t c = i < 8 ? dim(keyRgb[i], lit[i] ? 1 : 4) : 0x080808u;
         input_link.key_rgb[i] = (heldKeys & (1u << i)) ? 0x606060u : c;
-    }
-    /* dial A: cyan, dial B: warm white as bright as the exposure */
+    }    /* dial A: cyan, dial B: warm white as bright as the exposure */
     input_link.dial_rgb[0] = framingPos == 0 ? 0x003030u : 0x00A0A0u;
     uint32_t e = (uint32_t)exposureLevel * 160u / EXPOSURE_MAX;
     input_link.dial_rgb[1] = (e << 16) | ((e * 3 / 4) << 8) | (e / 3);

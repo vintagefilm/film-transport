@@ -20,6 +20,7 @@
  *   0x10 PANEL_STATE  every 200 ms and on every change (also the heartbeat)
  *        u8 version (1) | u8 transport | i16 framing | u16 exposure | u8 flags
  *        flags bit 0: tension on (feed and dancer motors hold the film taut)
+ *              bit 1: preview lamp on (dim lamp to look at the frame; transport stays still)
  *   0x11 STEP         one per press
  *        u8 seq | i8 frames (+1 forward, -1 back)
  * Machine -> panel
@@ -31,7 +32,7 @@
  * exposure:  0..1000 (0.0 .. 100.0 %)
  * TELEMETRY flags (shown as the lamps on the screen; more bits can be added):
  *   bit 0 MOTOR       transport motor turning
- *   bit 1 LAMP        lamp on
+ *   bit 1 PREVIEW     preview lamp on
  *   bit 2 TENSION     film is under tension (the machine confirms the request)
  *   bit 3 LIMIT       framing at the end of its travel
  */
@@ -52,6 +53,7 @@ extern "C" {
 #define ML_TELEMETRY      0x80
 
 #define ML_PANEL_TENSION  0x01   /* PANEL_STATE flags */
+#define ML_PANEL_PREVIEW_LAMP 0x02
 #define ML_FLAG_MOTOR     0x0001   /* TELEMETRY flags */
 #define ML_FLAG_LAMP      0x0002
 #define ML_FLAG_TENSION   0x0004
