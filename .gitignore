@@ -1,6 +1,6 @@
 build/
-touchgfx-app/Middlewares/ST/touchgfx/
-touchgfx-app/TouchGFX/build/
-touchgfx-app/screen*.png
-touchgfx-app/TouchGFX/generated/simulator/
+panel/Middlewares/ST/touchgfx/
+panel/TouchGFX/build/
+panel/screen*.png
+panel/TouchGFX/generated/simulator/
 *.ioc.bak

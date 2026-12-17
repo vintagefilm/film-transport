@@ -14,22 +14,12 @@ volatile machine_link_t machine_link;
 static UART_HandleTypeDef huart1;   /* ST-LINK VCP, PA9 TX / PA10 RX  */
 static UART_HandleTypeDef huart3;   /* machine wire, PC10 TX / PC11 RX */
 
-#define ML_MAX_PAYLOAD 32
+#define ML_MAX_PAYLOAD LINK_MAX_PAYLOAD
 #define STATE_PERIOD_MS 200
 #define LINK_PORT_MACHINE 1
 #define LINK_PORT_PC 2
 
-/* ---------------------------------------------------------------- CRC-8 */
-
-static uint8_t crc8_update(uint8_t crc, uint8_t byte)
-{
-  crc ^= byte;
-  for (int i = 0; i < 8; i++)
-  {
-    crc = (crc & 0x80u) ? (uint8_t)((crc << 1) ^ 0x07u) : (uint8_t)(crc << 1);
-  }
-  return crc;
-}
+#define crc8_update link_crc8
 
 /* ------------------------------------------------------------- receiving */
 
