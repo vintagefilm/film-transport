@@ -20,7 +20,7 @@ public:
     {
         ACT_NONE = 0,
         ACT_STOP,
-        ACT_PLAY_PAUSE,   /* moving -> pause, otherwise play in the last direction */
+        ACT_PLAY_PAUSE,   /* moving -> pause, otherwise play forward */
         ACT_PLAY_FWD,
         ACT_PLAY_REV,
         ACT_FAST_FWD,

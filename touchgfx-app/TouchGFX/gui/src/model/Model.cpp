@@ -14,7 +14,7 @@
  *   key 1 REV         tap: step back one frame when stopped or paused,
  *                          play reverse when moving.  hold: fast reverse
  *   key 2 STOP
- *   key 3 PLAY/PAUSE  moving: pause.  stopped or paused: play (last direction)
+ *   key 3 PLAY/PAUSE  moving: pause.  stopped or paused: play forward
  *   key 4 FWD         tap: step forward one frame when stopped or paused,
  *                          play forward when moving.  hold: fast forward
  *
@@ -256,7 +256,7 @@ void Model::doAction(uint8_t action)
         }
         else
         {
-            setTransport(direction > 0 ? TRANSPORT_PLAY : TRANSPORT_PLAY_REV);
+            setTransport(TRANSPORT_PLAY);   /* always forward, like a deck */
         }
         break;
     case ACT_PLAY_FWD:
