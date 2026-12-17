@@ -25,9 +25,9 @@ static void i2c3_init(void);
 #define SS_ENCODER       0x11
 #define SS_ENC_POSITION  0x30
 
-#define ADDR_KEYS   0x30
-#define ADDR_DIAL_A 0x36
-#define ADDR_DIAL_B 0x37
+#define SS_STATUS_VERSION 0x02   /* product number in the top 16 bits */
+#define ADDR_FIRST  0x30         /* NeoKey 0x30..0x3F, encoders 0x36..0x3D */
+#define ADDR_COUNT  16
 
 #define KEY_MASK    (0xFu << 4)    /* NeoKey 1x4: keys on pins 4..7 */
 #define KEY_NEO_PIN 3
@@ -139,34 +139,6 @@ static int neo_show(uint8_t addr, const volatile uint32_t *rgb, uint8_t count)
   }
   return ss_write(addr, SS_NEOPIXEL, SS_NEO_SHOW, 0, 0);
 }
-static int probe(uint8_t addr, int slot)
-{
-  uint8_t id = 0;
-  int r = ss_read(addr, SS_STATUS, SS_STATUS_HWID, &id, 1);
-  input_link.hw_id[slot] = r == 0 ? id : 0;
-  return r;
-}
-
-static void bus_scan(void)
-{
-  uint8_t n = 0;
-  for (uint8_t a = 0x08; a < 0x78; a++)
-  {
-    if (HAL_I2C_IsDeviceReady(&hi2c3, (uint16_t)(a << 1), 1, 2) == HAL_OK)
-    {
-      if (n < sizeof(input_link.scan)) input_link.scan[n] = a;
-      n++;
-    }
-  }
-  input_link.scan_count = n;
-  if (n == 0)
-  {
-    /* nothing answers: free the bus and start the peripheral again */
-    HAL_I2C_DeInit(&hi2c3);
-    i2c3_init();
-  }
-}
-
 /* A reset in the middle of a transfer can leave a board holding SDA low.
  * Clock SCL by hand until it lets go, then send a STOP. */
 static void bus_recover(void)
@@ -226,9 +198,9 @@ static void i2c3_init(void)
 static void apply_debug(void)
 {
   uint8_t k = input_link.debug_key;
-  if (k >= 1 && k <= 4)
+  if (k >= 1 && k <= INPUT_MAX_KEYS)
   {
-    input_link.key_presses |= (uint8_t)(1u << (k - 1));
+    input_link.key_presses |= (uint16_t)(1u << (k - 1));
     input_link.debug_key = 0;
   }
   int8_t t = input_link.debug_turn_a;
@@ -243,14 +215,75 @@ static void apply_debug(void)
   }
 }
 
+/* What is known about each address 0x30..0x3F. */
+enum { BOARD_NONE = 0, BOARD_KEYS, BOARD_DIAL };
+typedef struct
+{
+  uint8_t  type;
+  uint8_t  sw_was;      /* dial knob was down */
+  uint8_t  keys_was;    /* NeoKey keys that were down */
+  int32_t  last_raw;    /* dial POSITION last read */
+  uint32_t shown;       /* rgb_version on its NeoPixels */
+} board_t;
+
+static board_t boards[ADDR_COUNT];
+
+/* Set up a board that has just answered. Returns 0 when it is ready. */
+static int board_start(uint8_t addr, board_t *b)
+{
+  uint32_t version;
+  if (ss_read32(addr, SS_STATUS, SS_STATUS_VERSION, &version) != 0) return -1;
+  uint16_t product = (uint16_t)(version >> 16);
+  input_link.product[addr - ADDR_FIRST] = product;
+  b->shown = 0xFFFFFFFFu;
+  b->sw_was = 0;
+  b->keys_was = 0;
+  if (product == SEESAW_PRODUCT_NEOKEY_1X4)
+  {
+    if (input_pins(addr, KEY_MASK) || neo_setup(addr, KEY_NEO_PIN, 12)) return -1;
+    b->type = BOARD_KEYS;
+  }
+  else
+  {
+    uint32_t pos0;
+    if (input_pins(addr, DIAL_SW) || neo_setup(addr, DIAL_NEO_PIN, 3) ||
+        ss_read32(addr, SS_ENCODER, SS_ENC_POSITION, &pos0)) return -1;
+    b->last_raw = (int32_t)pos0;
+    b->type = BOARD_DIAL;
+  }
+  return 0;
+}
+
+/* Look for boards that are not known yet. Absent addresses just NACK. */
+static void discover(void)
+{
+  uint8_t answered = 0;
+  for (uint8_t i = 0; i < ADDR_COUNT; i++)
+  {
+    uint8_t addr = (uint8_t)(ADDR_FIRST + i);
+    if (boards[i].type != BOARD_NONE) { answered++; continue; }
+    if (HAL_I2C_IsDeviceReady(&hi2c3, (uint16_t)(addr << 1), 1, 2) != HAL_OK) continue;
+    answered++;
+    if (board_start(addr, &boards[i]) != 0) boards[i].type = BOARD_NONE;
+  }
+  input_link.scan_count = answered;
+  if (answered == 0)
+  {
+    /* nothing answers: free the bus and start the peripheral again */
+    HAL_I2C_DeInit(&hi2c3);
+    i2c3_init();
+  }
+}
+
+static void drop(uint8_t i)
+{
+  boards[i].type = BOARD_NONE;
+  input_link.product[i] = 0;
+}
+
 static void input_task(void *arg)
 {
-  static const uint8_t dial_addr[2] = { ADDR_DIAL_A, ADDR_DIAL_B };
-  uint8_t dial_sw_was[2] = { 0, 0 };
-  uint8_t keys_was = 0;
-  uint32_t shown_version[3] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };
   uint32_t round = 0;
-  int32_t last_raw[2] = { 0, 0 };
   (void)arg;
 
   i2c3_init();
@@ -260,98 +293,89 @@ static void input_task(void *arg)
   {
     apply_debug();
 
-    if ((round % 250) == 0)
-    {
-      bus_scan();   /* every 5 s, for diagnostics */
-    }
-
-    /* Look for missing boards about once a second. */
     if ((round % 50) == 0)
     {
-      if (!(input_link.present & INPUT_PRESENT_KEYS) && probe(ADDR_KEYS, 0) == 0 &&
-          input_pins(ADDR_KEYS, KEY_MASK) == 0 && neo_setup(ADDR_KEYS, KEY_NEO_PIN, 12) == 0)
+      discover();   /* about once a second */
+    }
+
+    /* Sort the boards into key boards and dials, lowest address first. */
+    uint8_t key_n = 0, dial_n = 0;
+    uint8_t key_idx[INPUT_MAX_KEY_BOARDS], dial_idx[2];
+    for (uint8_t i = 0; i < ADDR_COUNT; i++)
+    {
+      if (boards[i].type == BOARD_KEYS && key_n < INPUT_MAX_KEY_BOARDS) key_idx[key_n++] = i;
+      if (boards[i].type == BOARD_DIAL && dial_n < 2) dial_idx[dial_n++] = i;
+    }
+
+    uint16_t held = 0;
+    for (uint8_t k = 0; k < key_n; k++)
+    {
+      uint8_t i = key_idx[k];
+      uint8_t addr = (uint8_t)(ADDR_FIRST + i);
+      uint32_t bulk;
+      if (ss_read32(addr, SS_GPIO, SS_GPIO_BULK, &bulk) == 0)
       {
-        input_link.present |= INPUT_PRESENT_KEYS;
-        shown_version[0] = 0xFFFFFFFFu;
-      }
-      for (int i = 0; i < 2; i++)
-      {
-        uint8_t bit = (uint8_t)(INPUT_PRESENT_DIAL_A << i);
-        uint32_t pos0;
-        if (!(input_link.present & bit) && probe(dial_addr[i], 1 + i) == 0 &&
-            input_pins(dial_addr[i], DIAL_SW) == 0 && neo_setup(dial_addr[i], DIAL_NEO_PIN, 3) == 0 &&
-            ss_read32(dial_addr[i], SS_ENCODER, SS_ENC_POSITION, &pos0) == 0)
+        uint8_t keys = (uint8_t)((~bulk & KEY_MASK) >> 4);   /* pressed = low */
+        input_link.key_presses |= (uint16_t)((keys & ~boards[i].keys_was) << (4 * k));
+        boards[i].keys_was = keys;
+        held |= (uint16_t)(keys << (4 * k));
+        uint32_t v = input_link.rgb_version;
+        if (boards[i].shown != v && neo_show(addr, &input_link.key_rgb[4 * k], 4) == 0)
         {
-          last_raw[i] = (int32_t)pos0;
-          input_link.dial_raw[i] = (int32_t)pos0;
-          input_link.present |= bit;
-          shown_version[1 + i] = 0xFFFFFFFFu;
+          boards[i].shown = v;
         }
       }
-    }
-
-    if (input_link.present & INPUT_PRESENT_KEYS)
-    {
-      uint32_t bulk;
-      if (ss_read32(ADDR_KEYS, SS_GPIO, SS_GPIO_BULK, &bulk) == 0)
-      {
-        input_link.key_bulk = bulk;
-        uint8_t keys = (uint8_t)((~bulk & KEY_MASK) >> 4);   /* pressed = low */
-        input_link.key_presses |= (uint8_t)(keys & ~keys_was);
-        input_link.keys = keys;
-        keys_was = keys;
-      }
       else
       {
-        input_link.present &= (uint8_t)~INPUT_PRESENT_KEYS;
+        drop(i);
       }
     }
+    input_link.keys = held;
 
-    for (int i = 0; i < 2; i++)
+    for (uint8_t d = 0; d < dial_n; d++)
     {
-      uint8_t bit = (uint8_t)(INPUT_PRESENT_DIAL_A << i);
+      uint8_t i = dial_idx[d];
+      uint8_t addr = (uint8_t)(ADDR_FIRST + i);
       uint32_t raw, bulk;
-      if (!(input_link.present & bit)) continue;
-      if (ss_read32(dial_addr[i], SS_ENCODER, SS_ENC_POSITION, &raw) == 0 &&
-          ss_read32(dial_addr[i], SS_GPIO, SS_GPIO_BULK, &bulk) == 0)
+      if (ss_read32(addr, SS_ENCODER, SS_ENC_POSITION, &raw) == 0 &&
+          ss_read32(addr, SS_GPIO, SS_GPIO_BULK, &bulk) == 0)
       {
-        /* This board's encoder counts the other way round, so negate. */
-        input_link.dial_pos[i] += DIAL_DIR[i] * ((int32_t)raw - last_raw[i]);
-        last_raw[i] = (int32_t)raw;
-        input_link.dial_raw[i] = (int32_t)raw;
-        input_link.dial_bulk[i] = bulk;
+        input_link.dial_pos[d] += DIAL_DIR[d] * ((int32_t)raw - boards[i].last_raw);
+        boards[i].last_raw = (int32_t)raw;
         uint8_t sw = (bulk & DIAL_SW) ? 0 : 1;
-        if (sw && !dial_sw_was[i]) input_link.dial_presses |= (uint8_t)(1u << i);
-        dial_sw_was[i] = sw;
+        if (sw && !boards[i].sw_was) input_link.dial_presses |= (uint8_t)(1u << d);
+        boards[i].sw_was = sw;
+        uint32_t v = input_link.rgb_version;
+        if (boards[i].shown != v && neo_show(addr, &input_link.dial_rgb[d], 1) == 0)
+        {
+          boards[i].shown = v;
+        }
       }
       else
       {
-        input_link.present &= (uint8_t)~bit;
+        drop(i);
       }
     }
 
-    /* Push new NeoPixel colours. */
-    uint32_t v = input_link.rgb_version;
-    if ((input_link.present & INPUT_PRESENT_KEYS) && shown_version[0] != v &&
-        neo_show(ADDR_KEYS, input_link.key_rgb, 4) == 0)
+    /* What the UI sees. */
+    uint8_t present = (uint8_t)(key_n << 4);
+    if (key_n) present |= INPUT_PRESENT_KEYS;
+    for (uint8_t d = 0; d < 2; d++)
     {
-      shown_version[0] = v;
+      input_link.dial_addr[d] = d < dial_n ? (uint8_t)(ADDR_FIRST + dial_idx[d]) : 0;
+      if (d < dial_n) present |= (uint8_t)(INPUT_PRESENT_DIAL_A << d);
     }
-    for (int i = 0; i < 2; i++)
+    for (uint8_t k = 0; k < INPUT_MAX_KEY_BOARDS; k++)
     {
-      if ((input_link.present & (INPUT_PRESENT_DIAL_A << i)) && shown_version[1 + i] != v &&
-          neo_show(dial_addr[i], &input_link.dial_rgb[i], 1) == 0)
-      {
-        shown_version[1 + i] = v;
-      }
+      input_link.key_addr[k] = k < key_n ? (uint8_t)(ADDR_FIRST + key_idx[k]) : 0;
     }
+    input_link.present = present;
 
     input_link.polls++;
     round++;
     osDelay(20);
   }
 }
-
 void input_link_start(void)
 {
   static const osThreadAttr_t attr = {

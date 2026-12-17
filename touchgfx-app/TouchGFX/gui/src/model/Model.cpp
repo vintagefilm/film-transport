@@ -36,7 +36,7 @@ const KeyBinding KEY_MAP[] = {
     { Model::ACT_PLAY_PAUSE, Model::ACT_NONE },
     { Model::ACT_FWD, Model::ACT_FAST_FWD },
 };
-const uint8_t KEY_COUNT = sizeof(KEY_MAP) / sizeof(KEY_MAP[0]);
+const uint8_t KEY_COUNT = sizeof(KEY_MAP) / sizeof(KEY_MAP[0]) < INPUT_MAX_KEYS ? sizeof(KEY_MAP) / sizeof(KEY_MAP[0]) : INPUT_MAX_KEYS;
 
 const uint32_t HOLD_MS = 450;          /* longer than this is a hold */
 const uint32_t LINK_TIMEOUT_MS = 1000; /* no frame for this long = no machine */
@@ -66,7 +66,7 @@ Model::Model()
 {
     lastDialPos[0] = 0;
     lastDialPos[1] = 0;
-    for (uint8_t i = 0; i < 8; i++)
+    for (uint8_t i = 0; i < 16; i++)
     {
         keyDownTick[i] = 0;
     }
@@ -128,14 +128,14 @@ void Model::tick()
 void Model::readKeys(uint32_t now)
 {
     __disable_irq();
-    uint8_t presses = input_link.key_presses;
+    uint16_t presses = input_link.key_presses;
     input_link.key_presses = 0;
     __enable_irq();
-    uint8_t held = input_link.keys;
+    uint16_t held = input_link.keys;
 
     for (uint8_t i = 0; i < KEY_COUNT; i++)
     {
-        uint8_t bit = (uint8_t)(1u << i);
+        uint16_t bit = (uint16_t)(1u << i);
         const KeyBinding& k = KEY_MAP[i];
 
         if (presses & bit)
@@ -155,12 +155,12 @@ void Model::readKeys(uint32_t now)
         {
             if (!(held & bit))
             {
-                holdPending &= (uint8_t)~bit;   /* let go early: a tap */
+                holdPending &= (uint16_t)~bit;   /* let go early: a tap */
                 doAction(k.tap);
             }
             else if (now - keyDownTick[i] >= HOLD_MS)
             {
-                holdPending &= (uint8_t)~bit;   /* still down: a hold */
+                holdPending &= (uint16_t)~bit;   /* still down: a hold */
                 doAction(k.hold);
             }
         }
@@ -368,6 +368,11 @@ void Model::pushNeoPixels()
     for (uint8_t i = 0; i < 4; i++)
     {
         input_link.key_rgb[i] = (heldKeys & (1u << i)) ? 0x606060u : dim(keyRgb[i], lit[i] ? 1 : 4);
+    }
+    /* keys on extra NeoKey boards have no job yet: a faint glow shows they were found */
+    for (uint8_t i = 4; i < INPUT_MAX_KEYS; i++)
+    {
+        input_link.key_rgb[i] = (heldKeys & (1u << i)) ? 0x606060u : 0x080808u;
     }
     /* dial A: cyan, dial B: warm white as bright as the exposure */
     input_link.dial_rgb[0] = framingPos == 0 ? 0x003030u : 0x00A0A0u;

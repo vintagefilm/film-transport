@@ -72,9 +72,9 @@ protected:
     uint8_t present;
     bool started;
     int32_t lastDialPos[2];
-    uint8_t heldKeys;
-    uint8_t holdPending;    /* keys pressed whose tap/hold is not decided yet */
-    uint32_t keyDownTick[8];
+    uint16_t heldKeys;
+    uint16_t holdPending;   /* keys pressed whose tap/hold is not decided yet */
+    uint32_t keyDownTick[16];
 
     bool linkAlive;
     uint32_t lastTelemetry;

@@ -4,6 +4,7 @@
 #include <touchgfx/canvas_widget_renderer/CanvasWidgetRenderer.hpp>
 
 #include "machine_link.h"
+#include "input_link.h"
 
 namespace
 {
@@ -301,12 +302,11 @@ void Screen1View::showControls(int16_t framing, uint16_t exposure)
 
 void Screen1View::showInputs(uint8_t present)
 {
-    Unicode::UnicodeChar k[3], a[3], b[3];
-    Unicode::strncpy(k, (present & 0x01u) ? "OK" : "--", 3);
-    Unicode::strncpy(a, (present & 0x02u) ? "OK" : "--", 3);
-    Unicode::strncpy(b, (present & 0x04u) ? "OK" : "--", 3);
-    Unicode::snprintf(inputTextBuffer, INPUTTEXT_SIZE, "K:%s A:%s B:%s", k, a, b);
-    inputText.setColor(present == 0x07u ? rgb(80, 200, 120) : rgb(240, 180, 40));
+    /* boards found on the I2C bus: NeoKeys counted, dials A and B */
+    int keyBoards = INPUT_KEY_BOARDS(present);
+    int dials = ((present & INPUT_PRESENT_DIAL_A) ? 1 : 0) + ((present & INPUT_PRESENT_DIAL_B) ? 1 : 0);
+    Unicode::snprintf(inputTextBuffer, INPUTTEXT_SIZE, "KEYS %d  DIALS %d", keyBoards, dials);
+    inputText.setColor(keyBoards > 0 && dials == 2 ? rgb(80, 200, 120) : rgb(240, 180, 40));
     inputText.invalidate();
 }
 
