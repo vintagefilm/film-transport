@@ -2,6 +2,7 @@
 #include <touchgfx/Color.hpp>
 #include <touchgfx/Unicode.hpp>
 #include <touchgfx/canvas_widget_renderer/CanvasWidgetRenderer.hpp>
+#include <texts/TextKeysAndLanguages.hpp>
 
 #include "machine_link.h"
 #include "input_link.h"
@@ -27,6 +28,9 @@ const char* const BUTTON_TEXT[Screen1View::BUTTON_COUNT] = { "<<", "<|", "<", "S
 const uint8_t STEP_REV_BUTTON = 1;
 const uint8_t STEP_FWD_BUTTON = 5;
 const uint8_t NO_BUTTON = 0xFF;
+
+/* Machine status lamps: TELEMETRY flag bit i lights lamp i. */
+const char* const LAMP_TEXT[Screen1View::LAMP_COUNT] = { "MOTOR", "LAMP", "TENSION", "LIMIT" };
 
 touchgfx::colortype rgb(uint8_t r, uint8_t g, uint8_t b)
 {
@@ -86,7 +90,7 @@ void setText(touchgfx::Unicode::UnicodeChar* buf, uint16_t size, const char* s)
 
 Screen1View::Screen1View()
     : transport(TRANSPORT_STOP), machineTransport(0xFF), lastStep(0), linkAlive(false),
-      flashButton(NO_BUTTON), flashTicks(0)
+      flashButton(NO_BUTTON), flashTicks(0), tensionWanted(false), machineFlags(0)
 {
 }
 
@@ -126,14 +130,31 @@ void Screen1View::setupScreen()
     setText(statusTextBuffer, STATUSTEXT_SIZE, "NO MACHINE");
     setText(inputTextBuffer, INPUTTEXT_SIZE, "LOOKING FOR KEYS");
 
-    /* indicator lamps: two rows of four, filled from the machine's flags */
+    /* machine status lamps: two rows of two, each with its name inside */
     for (uint8_t i = 0; i < LAMP_COUNT; i++)
     {
-        lamps[i].setPosition(156 + (i % 4) * 44, 180 + (i / 4) * 28, 38, 20);
+        int16_t x = 144 + (i % 2) * 98;
+        int16_t y = 178 + (i / 2) * 30;
+        lamps[i].setPosition(x, y, 94, 26);
         lamps[i].setColor(rgb(40, 48, 66));
         add(lamps[i]);
+        setText(lampBuffers[i], 10, LAMP_TEXT[i]);
+        lampLabels[i].setTypedText(touchgfx::TypedText(T___SINGLEUSE_INPT));
+        lampLabels[i].setWildcard(lampBuffers[i]);
+        lampLabels[i].setPosition(x, y + 1, 94, 26);
+        lampLabels[i].setColor(rgb(120, 128, 144));
+        add(lampLabels[i]);
     }
 
+    /* TENSION, top left, where the title was: shows the state, touch toggles it */
+    title.setVisible(false);
+    tensionBox.setPosition(4, 3, 170, 28);
+    add(tensionBox);
+    tensionText.setTypedText(touchgfx::TypedText(T___SINGLEUSE_INPT));
+    tensionText.setWildcard(tensionBuffer);
+    tensionText.setPosition(4, 5, 170, 26);
+    add(tensionText);
+    paintTension();
     setupDial(dialA, DIAL_A_X, DIAL_Y);
     setupDial(dialB, DIAL_B_X, DIAL_Y);
     /* the value texts sit inside the dials, so draw them on top */
@@ -191,6 +212,11 @@ void Screen1View::handleClickEvent(const ClickEvent& evt)
     Screen1ViewBase::handleClickEvent(evt);
     if (evt.getType() != ClickEvent::PRESSED)
     {
+        return;
+    }
+    if (tensionBox.getRect().intersect(evt.getX(), evt.getY()))
+    {
+        presenter->buttonPressed(Model::ACT_TENSION);
         return;
     }
     for (uint8_t i = 0; i < BUTTON_COUNT; i++)
@@ -313,6 +339,7 @@ void Screen1View::showInputs(uint8_t present)
 void Screen1View::showMachineLink(bool alive)
 {
     linkAlive = alive;
+    paintTension();
     setText(statusTextBuffer, STATUSTEXT_SIZE, alive ? "MACHINE OK" : "NO MACHINE");
     statusText.setColor(alive ? rgb(80, 220, 120) : rgb(255, 200, 0));
     statusText.invalidate();
@@ -360,8 +387,16 @@ void Screen1View::showTelemetry(int32_t frame, uint16_t fpsX100, uint16_t flags,
 
     for (uint8_t i = 0; i < LAMP_COUNT; i++)
     {
-        lamps[i].setColor((flags >> i) & 1u ? rgb(255, 176, 32) : rgb(40, 48, 66));
+        bool on = (flags >> i) & 1u;
+        lamps[i].setColor(on ? rgb(255, 176, 32) : rgb(40, 48, 66));
         lamps[i].invalidate();
+        lampLabels[i].setColor(on ? rgb(20, 20, 20) : rgb(120, 128, 144));
+        lampLabels[i].invalidate();
+    }
+    if (flags != machineFlags)
+    {
+        machineFlags = flags;
+        paintTension();
     }
 
     if (mt != machineTransport)
@@ -369,4 +404,37 @@ void Screen1View::showTelemetry(int32_t frame, uint16_t fpsX100, uint16_t flags,
         machineTransport = mt;
         showState();
     }
+}
+
+void Screen1View::showTension(bool on)
+{
+    tensionWanted = on;
+    paintTension();
+}
+
+/* Off: grey. Asked for: amber until the machine reports the film is taut,
+ * then green. */
+void Screen1View::paintTension()
+{
+    bool confirmed = linkAlive && (machineFlags & ML_FLAG_TENSION);
+    if (!tensionWanted)
+    {
+        setText(tensionBuffer, 16, confirmed ? "TENSION OFF..." : "NO TENSION");
+        tensionBox.setColor(rgb(40, 48, 66));
+        tensionText.setColor(rgb(170, 178, 196));
+    }
+    else if (confirmed)
+    {
+        setText(tensionBuffer, 16, "TENSION ON");
+        tensionBox.setColor(rgb(40, 170, 90));
+        tensionText.setColor(rgb(255, 255, 255));
+    }
+    else
+    {
+        setText(tensionBuffer, 16, "TENSIONING");
+        tensionBox.setColor(rgb(240, 170, 30));
+        tensionText.setColor(rgb(20, 20, 20));
+    }
+    tensionBox.invalidate();
+    tensionText.invalidate();
 }

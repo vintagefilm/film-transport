@@ -33,7 +33,7 @@
         <Translation Language="GB">EXPOSURE</Translation>
       </Text>
       <Text Id="__SingleUse_INDH" Alignment="Center" TypographyId="Default">
-        <Translation Language="GB">INDICATORS</Translation>
+        <Translation Language="GB">MACHINE STATUS</Translation>
       </Text>
       <Text Id="__SingleUse_INPT" Alignment="Center" TypographyId="Default">
         <Translation Language="GB">&lt;&gt;</Translation>

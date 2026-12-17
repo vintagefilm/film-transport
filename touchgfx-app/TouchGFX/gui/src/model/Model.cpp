@@ -6,21 +6,15 @@
 #include "input_link.h"
 
 /* ------------------------------------------------------------------------
- * Key layout. One line per physical key, left to right: what a tap does and
- * what holding the key does (ACT_NONE = the key acts as soon as it is
- * pressed). Change this table to re-stack the functions, or to add keys when
- * more NeoKey boards arrive.
+ * Key layout. One line per physical key: what a tap does and what holding
+ * the key does (ACT_NONE = the key acts as soon as it is pressed). Keys 1-4
+ * are the NeoKey with the lowest I2C address (0x30), keys 5-8 the next one
+ * (0x34). Change this table to re-stack the functions.
  *
- *   key 1 REV         tap: step back one frame when stopped or paused,
- *                          play reverse when moving.  hold: fast reverse
- *   key 2 STOP
- *   key 3 PLAY/PAUSE  moving: pause.  stopped or paused: play forward
- *   key 4 FWD         tap: step forward one frame when stopped or paused,
- *                          play forward when moving.  hold: fast forward
+ *   1 FAST REV   2 STEP BACK   3 PLAY REV   4 STOP
+ *   5 PLAY/PAUSE 6 STEP FWD    7 FAST FWD   8 TENSION (on/off)
  *
- * A six-key layout could be:
- *   { ACT_FAST_REV, 0 }, { ACT_STEP_REV, 0 }, { ACT_STOP, 0 },
- *   { ACT_PLAY_PAUSE, 0 }, { ACT_STEP_FWD, 0 }, { ACT_FAST_FWD, 0 }
+ * The same seven transport functions are the touch buttons, in the same order.
  * ---------------------------------------------------------------------- */
 namespace
 {
@@ -31,12 +25,15 @@ struct KeyBinding
 };
 
 const KeyBinding KEY_MAP[] = {
-    { Model::ACT_REV, Model::ACT_FAST_REV },
+    { Model::ACT_FAST_REV, Model::ACT_NONE },
+    { Model::ACT_STEP_REV, Model::ACT_NONE },
+    { Model::ACT_PLAY_REV, Model::ACT_NONE },
     { Model::ACT_STOP, Model::ACT_NONE },
     { Model::ACT_PLAY_PAUSE, Model::ACT_NONE },
-    { Model::ACT_FWD, Model::ACT_FAST_FWD },
-};
-const uint8_t KEY_COUNT = sizeof(KEY_MAP) / sizeof(KEY_MAP[0]) < INPUT_MAX_KEYS ? sizeof(KEY_MAP) / sizeof(KEY_MAP[0]) : INPUT_MAX_KEYS;
+    { Model::ACT_STEP_FWD, Model::ACT_NONE },
+    { Model::ACT_FAST_FWD, Model::ACT_NONE },
+    { Model::ACT_TENSION, Model::ACT_NONE },
+};const uint8_t KEY_COUNT = sizeof(KEY_MAP) / sizeof(KEY_MAP[0]) < INPUT_MAX_KEYS ? sizeof(KEY_MAP) / sizeof(KEY_MAP[0]) : INPUT_MAX_KEYS;
 
 const uint32_t HOLD_MS = 450;          /* longer than this is a hold */
 const uint32_t LINK_TIMEOUT_MS = 1000; /* no frame for this long = no machine */
@@ -62,7 +59,7 @@ uint32_t dim(uint32_t rgb, uint8_t shift)
 Model::Model()
     : modelListener(0), transportState(TRANSPORT_STOP), direction(1),
       framingPos(0), exposureLevel(500), present(0), started(false),
-      heldKeys(0), holdPending(0), linkAlive(false), lastTelemetry(0)
+      heldKeys(0), holdPending(0), tensionOn(false), linkAlive(false), lastTelemetry(0)
 {
     lastDialPos[0] = 0;
     lastDialPos[1] = 0;
@@ -277,6 +274,9 @@ void Model::doAction(uint8_t action)
     case ACT_STEP_REV:
         step(-1);
         break;
+    case ACT_TENSION:
+        setTension(!tensionOn);
+        break;
     case ACT_FWD:
         if (isMoving(transportState))
         {
@@ -355,24 +355,40 @@ void Model::controlsChanged()
     pushNeoPixels();
 }
 
+void Model::setTension(bool on)
+{
+    tensionOn = on;
+    machine_link.panel_flags = on ? (uint8_t)(machine_link.panel_flags | ML_PANEL_TENSION)
+                                  : (uint8_t)(machine_link.panel_flags & ~ML_PANEL_TENSION);
+    machine_link.panel_version++;
+    if (modelListener)
+    {
+        modelListener->tensionChanged(on);
+    }
+    pushNeoPixels();
+}
+
 void Model::pushNeoPixels()
 {
-    /* REV, STOP, PLAY/PAUSE, FWD: the key for what is happening now is bright. */
-    static const uint32_t keyRgb[4] = { 0x2060FFu, 0xFF1010u, 0x00FF40u, 0x2060FFu };
-    bool lit[4] = {
-        transportState == TRANSPORT_PLAY_REV || transportState == TRANSPORT_FAST_REV,
+    /* Each key glows dimly in its colour, brightly while its function is active. */
+    static const uint32_t keyRgb[8] = {
+        0x2060FFu, 0x808080u, 0x2060FFu, 0xFF1010u,   /* FAST REV, STEP BACK, PLAY REV, STOP */
+        0x00FF40u, 0x808080u, 0x2060FFu, 0xFFA000u,   /* PLAY, STEP FWD, FAST FWD, TENSION   */
+    };
+    bool lit[8] = {
+        transportState == TRANSPORT_FAST_REV,
+        false,
+        transportState == TRANSPORT_PLAY_REV,
         transportState == TRANSPORT_STOP,
         transportState == TRANSPORT_PLAY || transportState == TRANSPORT_PAUSE,
-        transportState == TRANSPORT_PLAY || transportState == TRANSPORT_FAST_FWD,
+        false,
+        transportState == TRANSPORT_FAST_FWD,
+        tensionOn,
     };
-    for (uint8_t i = 0; i < 4; i++)
+    for (uint8_t i = 0; i < INPUT_MAX_KEYS; i++)
     {
-        input_link.key_rgb[i] = (heldKeys & (1u << i)) ? 0x606060u : dim(keyRgb[i], lit[i] ? 1 : 4);
-    }
-    /* keys on extra NeoKey boards have no job yet: a faint glow shows they were found */
-    for (uint8_t i = 4; i < INPUT_MAX_KEYS; i++)
-    {
-        input_link.key_rgb[i] = (heldKeys & (1u << i)) ? 0x606060u : 0x080808u;
+        uint32_t c = i < 8 ? dim(keyRgb[i], lit[i] ? 1 : 4) : 0x080808u;
+        input_link.key_rgb[i] = (heldKeys & (1u << i)) ? 0x606060u : c;
     }
     /* dial A: cyan, dial B: warm white as bright as the exposure */
     input_link.dial_rgb[0] = framingPos == 0 ? 0x003030u : 0x00A0A0u;

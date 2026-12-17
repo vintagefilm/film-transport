@@ -12,6 +12,7 @@ void Screen1Presenter::activate()
     view.showControls(model->framing(), model->exposure());
     view.showInputs(model->inputsPresent());
     view.showMachineLink(model->machineAlive());
+    view.showTension(model->tension());
 }
 
 void Screen1Presenter::deactivate()
@@ -41,6 +42,11 @@ void Screen1Presenter::machineLinkChanged(bool alive)
 void Screen1Presenter::telemetryUpdated(int32_t frame, uint16_t fpsX100, uint16_t flags, uint8_t machineTransport)
 {
     view.showTelemetry(frame, fpsX100, flags, machineTransport);
+}
+
+void Screen1Presenter::tensionChanged(bool on)
+{
+    view.showTension(on);
 }
 
 void Screen1Presenter::buttonPressed(uint8_t action)

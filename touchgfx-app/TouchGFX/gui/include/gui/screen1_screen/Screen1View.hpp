@@ -11,7 +11,7 @@ class Screen1View : public Screen1ViewBase
 {
 public:
     static const uint8_t BUTTON_COUNT = 7;
-    static const uint8_t LAMP_COUNT = 8;
+    static const uint8_t LAMP_COUNT = 4;
 
     Screen1View();
     virtual ~Screen1View() {}
@@ -24,6 +24,7 @@ public:
     void showControls(int16_t framing, uint16_t exposure);
     void showInputs(uint8_t present);
     void showMachineLink(bool alive);
+    void showTension(bool on);
     void showTelemetry(int32_t frame, uint16_t fpsX100, uint16_t flags, uint8_t machineTransport);
 
 protected:
@@ -40,10 +41,18 @@ protected:
     void setDialArc(Dial& d, int16_t from, int16_t to, touchgfx::colortype color);
     void showState();
     void paintButtons();
+    void paintTension();
 
     Dial dialA;
     Dial dialB;
     touchgfx::Box lamps[LAMP_COUNT];
+    touchgfx::TextAreaWithOneWildcard lampLabels[LAMP_COUNT];
+    touchgfx::Unicode::UnicodeChar lampBuffers[LAMP_COUNT][10];
+    touchgfx::Box tensionBox;
+    touchgfx::TextAreaWithOneWildcard tensionText;
+    touchgfx::Unicode::UnicodeChar tensionBuffer[16];
+    bool tensionWanted;
+    uint16_t machineFlags;
     touchgfx::Box* buttons[BUTTON_COUNT];
     touchgfx::TextAreaWithOneWildcard* buttonLabels[BUTTON_COUNT];
     touchgfx::Unicode::UnicodeChar* buttonBuffers[BUTTON_COUNT];

@@ -34,7 +34,7 @@ $sp.ReadTimeout = 50
 $sp.Open()
 Write-Host "Machine simulator on $Port at $Fps fps. Ctrl-C to stop."
 
-$transport = 0; $framing = 0; $exposure = 500; $frame = 0.0; $panelSeen = $false
+$transport = 0; $tensionWanted = $false; $tensionAt = 0.0; $tensioned = $false; $framing = 0; $exposure = 500; $frame = 0.0; $panelSeen = $false
 $buf = New-Object System.Collections.Generic.List[byte]
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $lastTick = 0.0; $lastSend = 0.0; $lastStepSeq = -1
@@ -56,6 +56,8 @@ try {
 
       if ($type -eq 0x10 -and $len -ge 6) {
         $t = $p[1]; $fr = [BitConverter]::ToInt16($p, 2); $ex = [BitConverter]::ToUInt16($p, 4)
+        $tw = ($len -ge 7) -and (($p[6] -band 1) -ne 0)
+        if ($tw -ne $tensionWanted) { $tensionWanted = $tw; $tensionAt = $clock.Elapsed.TotalSeconds + 1.0; Write-Host ('{0:HH:mm:ss}  panel: TENSION {1}' -f (Get-Date), $(if ($tw) { 'ON' } else { 'OFF' })) }
         if (-not $panelSeen -or $t -ne $transport -or $fr -ne $framing -or $ex -ne $exposure) {
           $transport = $t; $framing = $fr; $exposure = $ex; $panelSeen = $true
           Write-Host ('{0:HH:mm:ss}  panel: {1,-8} framing {2,4}  exposure {3,5:N1} %' -f (Get-Date), $names[$t], $fr, ($ex / 10))
@@ -78,12 +80,13 @@ try {
     # ---- telemetry, 10 per second
     if ($now - $lastSend -ge 0.1) {
       $lastSend = $now
+      # the dancer arms take a second to take up the slack, or to let go
+      if ($tensioned -ne $tensionWanted -and $now -ge $tensionAt) { $tensioned = $tensionWanted }
       $flags = 0
-      if ($speed[$transport] -ne 0) { $flags = $flags -bor 0x01 }                 # 1 motor running
-      if ($exposure -gt 0) { $flags = $flags -bor 0x02 }                          # 2 lamp on
-      if ([math]::Abs($framing) -ge 500) { $flags = $flags -bor 0x04 }            # 3 framing at its limit
-      if ([math]::Abs($speed[$transport]) -gt 1) { $flags = $flags -bor 0x08 }    # 4 fast wind
-      if ([int]$now % 2) { $flags = $flags -bor 0x80 }                            # 8 heartbeat blink
+      if ($speed[$transport] -ne 0) { $flags = $flags -bor 0x01 }        # MOTOR   transport motor turning
+      if ($exposure -gt 0) { $flags = $flags -bor 0x02 }                 # LAMP    lamp on
+      if ($tensioned) { $flags = $flags -bor 0x04 }                      # TENSION film is taut
+      if ([math]::Abs($framing) -ge 500) { $flags = $flags -bor 0x08 }   # LIMIT   framing at the end of its travel
       $fpsX100 = if ($speed[$transport] -eq 0) { 0 } else { [int]([math]::Abs($speed[$transport]) * $Fps * 100) }
       if ($fpsX100 -gt 65535) { $fpsX100 = 65535 }
       $pl = New-Object System.Collections.Generic.List[byte]

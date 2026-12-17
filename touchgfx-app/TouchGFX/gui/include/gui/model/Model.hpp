@@ -29,6 +29,7 @@ public:
         ACT_STEP_REV,
         ACT_FWD,          /* moving -> play forward, otherwise step one frame forward */
         ACT_REV,          /* moving -> play reverse, otherwise step one frame back */
+        ACT_TENSION,      /* film tension on / off */
         ACT_COUNT
     };
 
@@ -50,6 +51,7 @@ public:
     uint16_t exposure() const { return exposureLevel; }
     uint8_t inputsPresent() const { return present; }
     bool machineAlive() const { return linkAlive; }
+    bool tension() const { return tensionOn; }
 
     static bool isMoving(uint8_t transport);
 
@@ -60,6 +62,7 @@ protected:
     void readKeys(uint32_t now);
     void readDials();
     void readMachine(uint32_t now);
+    void setTension(bool on);
     void pushNeoPixels();
 
     ModelListener* modelListener;
@@ -76,6 +79,7 @@ protected:
     uint16_t holdPending;   /* keys pressed whose tap/hold is not decided yet */
     uint32_t keyDownTick[16];
 
+    bool tensionOn;
     bool linkAlive;
     uint32_t lastTelemetry;
 };

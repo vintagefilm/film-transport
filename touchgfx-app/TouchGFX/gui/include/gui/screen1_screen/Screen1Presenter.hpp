@@ -23,6 +23,7 @@ public:
     virtual void controlsChanged(int16_t framing, uint16_t exposure);
     virtual void inputsChanged(uint8_t present);
     virtual void machineLinkChanged(bool alive);
+    virtual void tensionChanged(bool on);
     virtual void telemetryUpdated(int32_t frame, uint16_t fpsX100, uint16_t flags, uint8_t machineTransport);
 
     /* From the view: a touch button, as a Model::Action */
