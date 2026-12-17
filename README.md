@@ -6,7 +6,7 @@ Control electronics for a film transport: a touchscreen control panel and the
 | Folder | What |
 |---|---|
 | `panel/` | The control panel: NUCLEO-U575ZI-Q with the Riverdi 3.5" touchscreen, two NeoKey 1x4 key boards and two rotary dials. TouchGFX app. |
-| `motor-767/` | The 767 motor control board (to be written). Its README lists what it must do. |
+| `motor-767/` | NUCLEO-F767ZI HAL bench test ("motor blinky") for one StepperOnline iSV57T-180S. STM32CubeIDE project. See its README. |
 | `common/` | `link_protocol.h`, the link between the two boards. Both builds use it. |
 | `hal-cubeide/`, `lcd-demo/`, `hal/`, `/` | Earlier bring-up demos for the Nucleo and the display (below). |
 

@@ -25,6 +25,10 @@ jobs:
         run: make -C hal-cubeide
       - name: Build Riverdi display demo
         run: make -C lcd-demo
+      - name: Build motor-767 HAL blinky
+        run: make -C motor-767
+      - name: Test motor-767 ramp and fault state machine
+        run: make -C motor-767 test
       - uses: actions/upload-artifact@v4
         with:
           name: blink-nucleo-u575zi-q
@@ -41,6 +45,9 @@ jobs:
             lcd-demo/build/lcd-demo.bin
             lcd-demo/build/lcd-demo.hex
             lcd-demo/build/lcd-demo.elf
+            motor-767/build/motor-767.bin
+            motor-767/build/motor-767.hex
+            motor-767/build/motor-767.elf
       - name: Publish "latest" release
         if: github.ref == 'refs/heads/main'
         env:
@@ -51,4 +58,5 @@ jobs:
             hal/build/blink-hal.bin hal/build/blink-hal.hex hal/build/blink-hal.elf \
             hal-cubeide/build/blink-hal-cubeide.bin hal-cubeide/build/blink-hal-cubeide.hex hal-cubeide/build/blink-hal-cubeide.elf \
             lcd-demo/build/lcd-demo.bin lcd-demo/build/lcd-demo.hex lcd-demo/build/lcd-demo.elf \
+            motor-767/build/motor-767.bin motor-767/build/motor-767.hex motor-767/build/motor-767.elf \
             --title "Latest build (${GITHUB_SHA::7})" --notes "Built from ${GITHUB_SHA}" --target "${GITHUB_SHA}"
