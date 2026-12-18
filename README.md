@@ -24,8 +24,8 @@ PREVIEW, TENSION, LIMIT); seven touch buttons for the transport.
 
 | Board | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|
-| 0x30 (reverse) | STOP | play reverse / pause | step back | fast reverse |
-| 0x34 (forward) | STOP | play / pause | step forward | fast forward |
+| Left chain (reverse) | STOP | play reverse / pause | step back | fast reverse |
+| Right chain (forward) | STOP | play / pause | step forward | fast forward |
 
 The table is `KEY_MAP` in `panel/TouchGFX/gui/src/model/Model.cpp`.
 
@@ -36,11 +36,19 @@ The table is `KEY_MAP` in `panel/TouchGFX/gui/src/model/Model.cpp`.
 turning the lamp on or tension off stops it. A transport key pressed while
 the film may not move shows why on screen.
 
-**I2C boards:** all on one Stemma QT chain on I2C3: SCL = PC0 (A5, CN9 pin
-11), SDA = PC1 (A4, CN9 pin 9), 3V3 (CN8 pin 7), GND (CN9 pin 12). The
-firmware finds them by product number at any address from 0x30 to 0x3F
-(NeoKey 4980, encoders 4991/5880), up to three NeoKeys and two dials, and
-picks up boards plugged in while it runs.
+**I2C boards:** two Stemma QT chains, one per side.
+
+| Chain | Boards | SCL (yellow, "C") | SDA (blue, "D") | 3V3 (red, "Vin") | GND (black) |
+|---|---|---|---|---|---|
+| Left (I2C3) | reverse NeoKey, framing dial | PC0, CN9 pin 11 | PC1, CN9 pin 9 | CN8 pin 7 | CN9 pin 12 |
+| Right (I2C4) | forward NeoKey, exposure dial | PF14, CN10 pin 8 | PF15, CN10 pin 12 | CN8 pin 7 (shared) | CN10 pin 5 |
+
+The firmware finds the boards by product number at any address from 0x30 to
+0x3F on either chain (NeoKey 4980, encoders 4991/5880), up to three NeoKeys
+and two dials, and picks up boards plugged in while it runs. The left chain
+comes first: its NeoKey is the reverse row and its dial is framing. Two
+boards on different chains may share an address. PF14/PF15 were TouchGFX
+debug outputs; regenerating from the .ioc in CubeMX would put them back.
 
 **Link to the motor board:** USART3, 3.3 V, 115200 8N1. Panel TX = PC10 (CN8
 pin 6) to the motor board's RX, panel RX = PC11 (CN8 pin 8) from its TX, GND
