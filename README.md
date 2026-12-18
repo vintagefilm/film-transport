@@ -59,7 +59,15 @@ pin 6) to the motor board's RX, panel RX = PC11 (CN8 pin 8) from its TX, GND
 USB serial port, and `panel/pc/machine-sim.ps1` answers in the motor board's
 place (frame counter, tension, lamp, the same rules):
 
+**Double-click `panel\pc\Start-Machine-Simulator.bat`** to start it; close the
+window to stop it. It finds the panel by itself, even with a second Nucleo
+(the motor board) plugged in, and waits if the panel is not running yet. From a
+prompt it is:
+
     powershell -ExecutionPolicy Bypass -File panel\pc\machine-sim.ps1   # Ctrl+C stops it
+
+The panel's frame counter only moves while the simulator (or later the motor
+board) is answering; the panel itself does not count frames.
 
 **Build and flash:** `panel/flash.ps1` builds with the TouchGFX CLI and
 flashes internal flash plus the board's W25Q64 (fonts live there) with

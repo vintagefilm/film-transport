@@ -9,10 +9,34 @@
 param([string]$Port = '', [double]$Fps = 24.0, [int]$FastSpeed = 8)
 $ErrorActionPreference = 'Stop'
 
+# Find the panel: with more than one ST-LINK plugged in (the motor board has
+# one too), listen on each ST-LINK serial port for the panel's PANEL_STATE
+# frames (0xA5 0x10), which it sends five times a second. Keep looking until
+# one turns up, so this can be started before the panel.
+function Find-PanelPort {
+  $ports = @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match 'STLink Virtual COM Port \((COM\d+)\)' } |
+    ForEach-Object { [regex]::Match($_.Name, 'COM\d+').Value })
+  foreach ($p in $ports) {
+    $probe = New-Object System.IO.Ports.SerialPort $p, 115200, 'None', 8, 'One'
+    $probe.ReadTimeout = 100
+    try { $probe.Open() } catch { continue }
+    $prev = -1; $found = $false; $until = (Get-Date).AddSeconds(1.5)
+    while (-not $found -and (Get-Date) -lt $until) {
+      try { $b = $probe.ReadByte() } catch { continue }
+      if ($prev -eq 0xA5 -and $b -eq 0x10) { $found = $true }
+      $prev = $b
+    }
+    $probe.Close()
+    if ($found) { return $p }
+  }
+  return $null
+}
 if (-not $Port) {
-  $stlink = Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match 'STLink Virtual COM Port \((COM\d+)\)' } | Select-Object -First 1
-  if (-not $stlink) { throw 'No ST-LINK virtual COM port found. Pass -Port COMx.' }
-  $Port = [regex]::Match($stlink.Name, 'COM\d+').Value
+  Write-Host 'Looking for the panel on the ST-LINK serial ports...'
+  while (-not ($Port = Find-PanelPort)) {
+    Write-Host '  not found yet (is the panel plugged in and running?), trying again'
+    Start-Sleep 2
+  }
 }
 
 function Get-Crc8([byte[]]$data) {
