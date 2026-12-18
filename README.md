@@ -41,7 +41,7 @@ the film may not move shows why on screen.
 | Chain | Boards | SCL (yellow, "C") | SDA (blue, "D") | 3V3 (red, "Vin") | GND (black) |
 |---|---|---|---|---|---|
 | Left (I2C3) | reverse NeoKey, framing dial | PC0, CN9 pin 11 | PC1, CN9 pin 9 | CN8 pin 7 | CN9 pin 12 |
-| Right (I2C4) | forward NeoKey, exposure dial | PF14, CN10 pin 8 | PF15, CN10 pin 12 | CN8 pin 7 (shared) | CN10 pin 5 |
+| Right (I2C4) | forward NeoKey, exposure dial | PF14, CN10 pin 8 | PF15, CN10 pin 12 | IOREF, CN8 pin 3 | CN10 pin 5 |
 
 The firmware finds the boards by product number at any address from 0x30 to
 0x3F on either chain (NeoKey 4980, encoders 4991/5880), up to three NeoKeys
