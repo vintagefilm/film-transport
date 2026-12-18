@@ -274,9 +274,19 @@ void Model::readMachine(uint32_t now)
     bool alive = machine_link.rx_frames != 0 && (now - machine_link.last_rx_tick) < LINK_TIMEOUT_MS;
     uint32_t count = machine_link.telemetry_count;
     bool first = machine_link.ui_ticks == 1;
-    if (alive != linkAlive || first)
+    static uint8_t lastSource = 0;
+    uint8_t source = alive ? machine_link.source : 0;
+    if (alive != linkAlive || source != lastSource || first)
     {
+        if (!alive && linkAlive && isMoving(transportState))
+        {
+            /* Link lost while the film was moving: stop, and stay stopped.
+             * When the machine comes back it gets STOP, not the old PLAY,
+             * so nothing starts again until someone presses a key. */
+            setTransport(TRANSPORT_STOP);
+        }
         linkAlive = alive;
+        lastSource = source;
         board_led_set(0, alive);    /* LD1 green: machine answering */
         board_led_set(2, !alive);   /* LD3 red: no machine          */
         if (modelListener)

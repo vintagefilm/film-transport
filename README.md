@@ -37,6 +37,10 @@ the motor board keeps the count, so it does the zeroing.
 **Dials:** dial A sets framing (-500..+500, push to centre), dial B exposure
 (0-100 %, push for 50 %).
 
+**Link light** (top right): green "767 LINK OK", amber "PC SIMULATOR",
+red "LINK LOST". If the link drops while the film moves, the panel goes to
+STOP and stays there; reconnecting does not restart anything.
+
 **Rules:** the film moves only with tension on and the preview lamp off;
 turning the lamp on or tension off stops it. A transport key pressed while
 the film may not move shows why on screen.
