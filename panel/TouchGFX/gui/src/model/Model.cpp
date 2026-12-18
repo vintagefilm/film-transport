@@ -13,7 +13,8 @@
  *
  *   (spare)  FAST REV  STEP BACK  PLAY REV/STOP | PLAY/STOP  STEP FWD  FAST FWD  (spare)
  *
- * The left board is mounted upside down, so its key 4 is the leftmost.
+ * The table is written in that physical order. If a board is mounted the
+ * other way round, set its BOARD_REVERSED entry instead of reordering the table.
  * A running key stops the film when pressed again. Spare keys stay dark.
  *
  * TENSION and the preview LAMP are buttons on the screen only.
@@ -27,17 +28,32 @@ struct KeyBinding
 };
 
 const KeyBinding KEY_MAP[] = {
-    /* left NeoKey, mounted upside down: key 1 is the rightmost */
-    { Model::ACT_PLAY_REV_PAUSE, Model::ACT_NONE },
-    { Model::ACT_STEP_REV, Model::ACT_NONE },
-    { Model::ACT_FAST_REV, Model::ACT_NONE },
+    /* left NeoKey, physical left to right */
     { Model::ACT_NONE, Model::ACT_NONE },       /* spare */
-    /* right NeoKey */
+    { Model::ACT_FAST_REV, Model::ACT_NONE },
+    { Model::ACT_STEP_REV, Model::ACT_NONE },
+    { Model::ACT_PLAY_REV_PAUSE, Model::ACT_NONE },
+    /* right NeoKey, physical left to right */
     { Model::ACT_PLAY_PAUSE, Model::ACT_NONE },
     { Model::ACT_STEP_FWD, Model::ACT_NONE },
     { Model::ACT_FAST_FWD, Model::ACT_NONE },
     { Model::ACT_NONE, Model::ACT_NONE },       /* spare */
-};const uint8_t KEY_COUNT = sizeof(KEY_MAP) / sizeof(KEY_MAP[0]) < INPUT_MAX_KEYS ? sizeof(KEY_MAP) / sizeof(KEY_MAP[0]) : INPUT_MAX_KEYS;
+};
+const uint8_t KEY_COUNT = sizeof(KEY_MAP) / sizeof(KEY_MAP[0]) < INPUT_MAX_KEYS ? sizeof(KEY_MAP) / sizeof(KEY_MAP[0]) : INPUT_MAX_KEYS;
+
+/* true = that board is turned round, so its key 1 is on the right */
+const bool BOARD_REVERSED[INPUT_MAX_KEY_BOARDS] = { false, false, false };
+
+/* The binding for hardware key i (board i / 4, key i % 4 on that board). */
+const KeyBinding& keyBinding(uint8_t i)
+{
+    uint8_t board = (uint8_t)(i / 4), pos = (uint8_t)(i % 4);
+    if (BOARD_REVERSED[board])
+    {
+        pos = (uint8_t)(3 - pos);
+    }
+    return KEY_MAP[board * 4 + pos];
+}
 
 const uint32_t HOLD_MS = 450;          /* longer than this is a hold */
 const uint32_t LINK_TIMEOUT_MS = 1000; /* no frame for this long = no machine */
@@ -173,7 +189,7 @@ void Model::readKeys(uint32_t now)
     for (uint8_t i = 0; i < KEY_COUNT; i++)
     {
         uint16_t bit = (uint16_t)(1u << i);
-        const KeyBinding& k = KEY_MAP[i];
+        const KeyBinding& k = keyBinding(i);
 
         if (presses & bit)
         {
@@ -493,7 +509,7 @@ void Model::pushNeoPixels()
     static const uint32_t LOOK_RGB[4] = { 0x000000u, 0x303030u, 0x00B000u, 0xB00000u };
     for (uint8_t i = 0; i < INPUT_MAX_KEYS; i++)
     {
-        uint8_t a = i < KEY_COUNT ? KEY_MAP[i].tap : (uint8_t)ACT_NONE;
+        uint8_t a = i < KEY_COUNT ? keyBinding(i).tap : (uint8_t)ACT_NONE;
         uint8_t look = lookFor(a, transportState, lastStopped);
         if (look == LOOK_REST && (heldKeys & (1u << i)))
         {

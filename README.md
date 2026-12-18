@@ -20,8 +20,7 @@ transport state; TENSION and preview LAMP buttons above the framing and
 exposure dials; four status lamps reported by the motor board (MOTOR,
 PREVIEW, TENSION, LIMIT); six touch buttons for the transport.
 
-**Keys** (two Adafruit NeoKey 1x4 side by side, read as one row left to right;
-the left board is mounted upside down):
+**Keys** (two Adafruit NeoKey 1x4 side by side, read as one row left to right):
 
 | spare | fast reverse | step back | reverse play/stop | play/stop | step forward | fast forward | spare |
 |---|---|---|---|---|---|---|---|
@@ -29,7 +28,7 @@ the left board is mounted upside down):
 Pressing the key of what is running stops it; there is no separate STOP.
 Key lights and the six screen buttons: white at rest, green while running,
 red after being stopped; the step keys flash green; spare keys stay dark.
-The table is `KEY_MAP` in `panel/TouchGFX/gui/src/model/Model.cpp`.
+The table is `KEY_MAP`, written in that physical order (a board mounted the other way round is flipped with `BOARD_REVERSED`), in `panel/TouchGFX/gui/src/model/Model.cpp`.
 
 **Dials:** dial A sets framing (-500..+500, push to centre), dial B exposure
 (0-100 %, push for 50 %).
