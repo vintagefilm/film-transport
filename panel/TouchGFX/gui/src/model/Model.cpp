@@ -8,11 +8,13 @@
 /* ------------------------------------------------------------------------
  * Key layout. One line per physical key: what a tap does and what holding
  * the key does (ACT_NONE = the key acts as soon as it is pressed). Keys 1-4
- * are the NeoKey with the lower I2C address (0x30), keys 5-8 the other one
- * (0x34). To swap the boards, swap the two halves of the table.
+ * are the NeoKey on the left I2C chain, keys 5-8 the one on the right chain.
+ * The two boards read as one row, left to right:
  *
- *   0x30 (reverse board):  STOP   PLAY REV/PAUSE   STEP BACK   FAST REV
- *   0x34 (forward board):  STOP   PLAY/PAUSE       STEP FWD    FAST FWD
+ *   (spare)  FAST REV  STEP BACK  PLAY REV/STOP | PLAY/STOP  STEP FWD  FAST FWD  (spare)
+ *
+ * The left board is mounted upside down, so its key 4 is the leftmost.
+ * A running key stops the film when pressed again. Spare keys stay dark.
  *
  * TENSION and the preview LAMP are buttons on the screen only.
  * ---------------------------------------------------------------------- */
@@ -25,16 +27,16 @@ struct KeyBinding
 };
 
 const KeyBinding KEY_MAP[] = {
-    /* left NeoKey, mounted upside down: its key 4 is at the left */
-    { Model::ACT_FAST_REV, Model::ACT_NONE },
-    { Model::ACT_STEP_REV, Model::ACT_NONE },
+    /* left NeoKey, mounted upside down: key 1 is the rightmost */
     { Model::ACT_PLAY_REV_PAUSE, Model::ACT_NONE },
-    { Model::ACT_STOP, Model::ACT_NONE },
+    { Model::ACT_STEP_REV, Model::ACT_NONE },
+    { Model::ACT_FAST_REV, Model::ACT_NONE },
+    { Model::ACT_NONE, Model::ACT_NONE },       /* spare */
     /* right NeoKey */
-    { Model::ACT_STOP, Model::ACT_NONE },
     { Model::ACT_PLAY_PAUSE, Model::ACT_NONE },
     { Model::ACT_STEP_FWD, Model::ACT_NONE },
     { Model::ACT_FAST_FWD, Model::ACT_NONE },
+    { Model::ACT_NONE, Model::ACT_NONE },       /* spare */
 };const uint8_t KEY_COUNT = sizeof(KEY_MAP) / sizeof(KEY_MAP[0]) < INPUT_MAX_KEYS ? sizeof(KEY_MAP) / sizeof(KEY_MAP[0]) : INPUT_MAX_KEYS;
 
 const uint32_t HOLD_MS = 450;          /* longer than this is a hold */
@@ -58,10 +60,46 @@ uint32_t dim(uint32_t rgb, uint8_t shift)
 }
 }
 
+namespace
+{
+/* The transport a key runs (TRANSPORT_STOP for keys that do not run one). */
+uint8_t lookTransport(uint8_t action)
+{
+    switch (action)
+    {
+    case Model::ACT_PLAY_PAUSE:
+    case Model::ACT_PLAY_FWD:     return TRANSPORT_PLAY;
+    case Model::ACT_PLAY_REV_PAUSE:
+    case Model::ACT_PLAY_REV:     return TRANSPORT_PLAY_REV;
+    case Model::ACT_FAST_FWD:     return TRANSPORT_FAST_FWD;
+    case Model::ACT_FAST_REV:     return TRANSPORT_FAST_REV;
+    default:                      return TRANSPORT_STOP;
+    }
+}
+}
+
+uint8_t Model::lookFor(uint8_t action, uint8_t transport, uint8_t stoppedFrom)
+{
+    if (action == ACT_NONE)
+    {
+        return LOOK_OFF;
+    }
+    uint8_t t = lookTransport(action);
+    if (t == TRANSPORT_STOP)
+    {
+        return LOOK_REST;     /* step keys */
+    }
+    if (t == transport)
+    {
+        return LOOK_RUN;
+    }
+    return t == stoppedFrom ? LOOK_STOPPED : LOOK_REST;
+}
+
 Model::Model()
     : modelListener(0), transportState(TRANSPORT_STOP), direction(1),
       framingPos(0), exposureLevel(500), present(0), started(false),
-      heldKeys(0), holdPending(0), tensionOn(false), lampOn(false), fpsIndex(4), linkAlive(false), lastTelemetry(0)
+      heldKeys(0), holdPending(0), tensionOn(false), lampOn(false), fpsIndex(4), lastStopped(TRANSPORT_STOP), linkAlive(false), lastTelemetry(0)
 {
     lastDialPos[0] = 0;
     lastDialPos[1] = 0;
@@ -271,17 +309,16 @@ void Model::doAction(uint8_t action)
     case ACT_FPS:
         nextFps();
         return;
+    /* pressing the key of what is running stops it (always allowed) */
     case ACT_PLAY_PAUSE:
-        if (transportState == TRANSPORT_PLAY)
-        {
-            setTransport(TRANSPORT_PAUSE);
-            return;
-        }
-        break;
+    case ACT_PLAY_FWD:
     case ACT_PLAY_REV_PAUSE:
-        if (transportState == TRANSPORT_PLAY_REV)
+    case ACT_PLAY_REV:
+    case ACT_FAST_FWD:
+    case ACT_FAST_REV:
+        if (transportState == lookTransport(action))
         {
-            setTransport(TRANSPORT_PAUSE);
+            setTransport(TRANSPORT_STOP);
             return;
         }
         break;
@@ -342,6 +379,14 @@ void Model::setTransport(uint8_t t)
     {
         return;
     }
+    if (isMoving(transportState) && !isMoving(t))
+    {
+        lastStopped = transportState;   /* its key turns red */
+    }
+    else if (isMoving(t))
+    {
+        lastStopped = TRANSPORT_STOP;
+    }
     transportState = t;
     if (t == TRANSPORT_PLAY || t == TRANSPORT_FAST_FWD)
     {
@@ -365,7 +410,7 @@ void Model::step(int8_t frames)
 {
     if (isMoving(transportState))
     {
-        setTransport(TRANSPORT_PAUSE);
+        setTransport(TRANSPORT_STOP);
     }
     __disable_irq();
     int16_t s = (int16_t)(machine_link.step_request + frames);
@@ -443,20 +488,18 @@ void Model::nextFps()
 
 void Model::pushNeoPixels()
 {
-    /* Each key glows dimly in its colour, brightly while its function is active. */
-    static const uint32_t keyRgb[8] = {
-        0xFF1010u, 0x2060FFu, 0x808080u, 0x2060FFu,   /* STOP, PLAY REV, STEP BACK, FAST REV */
-        0xFF1010u, 0x00FF40u, 0x808080u, 0x2060FFu,   /* STOP, PLAY, STEP FWD, FAST FWD      */
-    };
-    bool stopped = transportState == TRANSPORT_STOP;
-    bool lit[8] = {
-        stopped, transportState == TRANSPORT_PLAY_REV, false, transportState == TRANSPORT_FAST_REV,
-        stopped, transportState == TRANSPORT_PLAY, false, transportState == TRANSPORT_FAST_FWD,
-    };
+    /* white at rest, green while running, red once stopped; a step key is
+     * green while it is held down; spare keys stay dark */
+    static const uint32_t LOOK_RGB[4] = { 0x000000u, 0x303030u, 0x00B000u, 0xB00000u };
     for (uint8_t i = 0; i < INPUT_MAX_KEYS; i++)
     {
-        uint32_t c = i < 8 ? dim(keyRgb[i], lit[i] ? 1 : 4) : 0x080808u;
-        input_link.key_rgb[i] = (heldKeys & (1u << i)) ? 0x606060u : c;
+        uint8_t a = i < KEY_COUNT ? KEY_MAP[i].tap : (uint8_t)ACT_NONE;
+        uint8_t look = lookFor(a, transportState, lastStopped);
+        if (look == LOOK_REST && (heldKeys & (1u << i)))
+        {
+            look = LOOK_RUN;
+        }
+        input_link.key_rgb[i] = LOOK_RGB[look];
     }    /* dial A: cyan, dial B: warm white as bright as the exposure */
     input_link.dial_rgb[0] = framingPos == 0 ? 0x003030u : 0x00A0A0u;
     uint32_t e = (uint32_t)exposureLevel * 160u / EXPOSURE_MAX;

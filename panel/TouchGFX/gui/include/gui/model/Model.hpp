@@ -36,6 +36,12 @@ public:
         ACT_COUNT
     };
 
+    /* How a transport key or button looks: off (spare key), white at rest,
+     * green while its function runs, red after it was stopped. */
+    enum Look { LOOK_OFF = 0, LOOK_REST, LOOK_RUN, LOOK_STOPPED };
+    static uint8_t lookFor(uint8_t action, uint8_t transport, uint8_t stoppedFrom);
+    uint8_t stoppedFrom() const { return lastStopped; }
+
     /* why the film may not move */
     enum Block { BLOCK_NONE = 0, BLOCK_NO_TENSION, BLOCK_LAMP_ON };
 
@@ -93,6 +99,7 @@ protected:
     bool tensionOn;
     bool lampOn;
     uint8_t fpsIndex;       /* into FPS_CHOICES */
+    uint8_t lastStopped;    /* transport that was stopped last (TRANSPORT_STOP = none) */
     bool linkAlive;
     uint32_t lastTelemetry;
 };
