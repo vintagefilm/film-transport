@@ -24,7 +24,7 @@ PREVIEW, TENSION, LIMIT); seven touch buttons for the transport.
 
 | Board | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|
-| Left chain (reverse) | STOP | play reverse / pause | step back | fast reverse |
+| Left chain (reverse; board mounted upside down, so its key 4 is on the left) | STOP | play reverse / pause | step back | fast reverse |
 | Right chain (forward) | STOP | play / pause | step forward | fast forward |
 
 The table is `KEY_MAP` in `panel/TouchGFX/gui/src/model/Model.cpp`.

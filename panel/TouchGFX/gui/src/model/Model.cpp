@@ -25,10 +25,12 @@ struct KeyBinding
 };
 
 const KeyBinding KEY_MAP[] = {
-    { Model::ACT_STOP, Model::ACT_NONE },
-    { Model::ACT_PLAY_REV_PAUSE, Model::ACT_NONE },
-    { Model::ACT_STEP_REV, Model::ACT_NONE },
+    /* left NeoKey, mounted upside down: its key 4 is at the left */
     { Model::ACT_FAST_REV, Model::ACT_NONE },
+    { Model::ACT_STEP_REV, Model::ACT_NONE },
+    { Model::ACT_PLAY_REV_PAUSE, Model::ACT_NONE },
+    { Model::ACT_STOP, Model::ACT_NONE },
+    /* right NeoKey */
     { Model::ACT_STOP, Model::ACT_NONE },
     { Model::ACT_PLAY_PAUSE, Model::ACT_NONE },
     { Model::ACT_STEP_FWD, Model::ACT_NONE },
