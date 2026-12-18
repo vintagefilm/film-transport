@@ -46,6 +46,9 @@ typedef struct {
   uint8_t link_seen;
   uint8_t link_alive;
   uint32_t link_age_ms;
+  /* Set when the link drops. Cleared only by a later PANEL_STATE whose
+   * transport is STOP, so a reconnect cannot resume the old run. */
+  uint8_t link_hold;
   uint8_t panel_transport;
   uint8_t panel_flags;
   uint8_t fps_set;

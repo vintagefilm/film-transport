@@ -153,8 +153,11 @@ Bench rules (`BENCH_SIM_TENSION` is 1; there is no dancer input yet):
 3. Preview lamp on ramp-stops immediately and refuses play, fast wind
    and STEP.
 4. No valid `PANEL_STATE` for **1000 ms** (`LINK_LOSS_MS`) ramp-stops
-   and clears the simulated tension. The 1 s timer starts again when
-   the link returns.
+   and clears the simulated tension. The stop stays latched: when
+   `PANEL_STATE` returns, the old transport does not resume. The shaft
+   moves again only after a later frame whose transport is STOP (the
+   panel sends that after a link loss; the operator then presses play).
+   The tension timer starts again once the link is back.
 5. `PF14` high stops TIM1 on that tick (no ramp), latches `fault`, and
    lights LD3. B1 clears the latch only after `PF14` is low again, and
    the motor stays stopped.

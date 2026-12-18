@@ -609,9 +609,33 @@ static void test_tension_preview_and_link_loss(void)
   before = m.step_hz;
   panel_motor_tick(&m, 0u, 0u);
   CHECK(m.link_alive == 0u);
+  CHECK(m.link_hold == 1u);
   CHECK(m.tension_taut == 0u);
   CHECK(m.step_hz < before);
   CHECK(before - m.step_hz <= MOTOR_ACCEL_HZ_PER_MS);
+
+  /* The same PLAY request after the link returns must not restart.
+   * Only a STOP frame clears the latch; the next PLAY then runs. */
+  for (i = 0; i < 1500u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.link_alive == 1u);
+  CHECK(m.link_hold == 1u);
+  CHECK(m.tension_taut == 1u);
+  CHECK(m.step_hz == 0u);
+  CHECK(m.phase == MOTOR_PHASE_STOPPED);
+  send_step(&m, 4u, 1);
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.step_pending == 0u);
+  CHECK(m.step_hz == 0u);
+  tick_live(&m, LINK_TRANSPORT_STOP, LINK_PANEL_TENSION, 24u);
+  CHECK(m.link_hold == 0u);
+  CHECK(m.step_hz == 0u);
+  for (i = 0; i < 20u && m.step_hz == 0u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.step_hz > 0u);
+  CHECK(m.link_hold == 0u);
 
   /* Unknown frames do not refresh the watchdog. */
   panel_motor_init(&m);

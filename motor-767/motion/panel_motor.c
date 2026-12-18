@@ -36,7 +36,7 @@ static uint32_t fast_hz(const panel_motor_t *m)
 static uint8_t motion_allowed(const panel_motor_t *m)
 {
   return (m->link_alive && m->tension_taut && !m->lamp &&
-          !m->fault_latched && !m->local_hold) ? 1u : 0u;
+          !m->fault_latched && !m->local_hold && !m->link_hold) ? 1u : 0u;
 }
 
 void panel_motor_init(panel_motor_t *m)
@@ -81,6 +81,9 @@ static void apply_state(panel_motor_t *m, const link_panel_state_t *st)
   m->link_seen = 1u;
   m->link_alive = 1u;
   m->link_age_ms = 0u;
+  if (st->transport == LINK_TRANSPORT_STOP) {
+    m->link_hold = 0u;
+  }
   m->panel_flags = st->flags;
   m->tension_req = (st->flags & LINK_PANEL_TENSION) ? 1u : 0u;
   m->lamp = (st->flags & LINK_PANEL_PREVIEW_LAMP) ? 1u : 0u;
@@ -113,7 +116,7 @@ static void apply_step(panel_motor_t *m, uint8_t seq, int8_t frames)
   }
   /* Lamp, fault, or a dead link: the press is dropped, not saved. A step
    * that arrives while tension is still winding up is kept until it is taut. */
-  if (m->fault_latched || m->lamp || !m->link_alive || !m->tension_req) {
+  if (m->fault_latched || m->lamp || !m->link_alive || !m->tension_req || m->link_hold) {
     return;
   }
 
@@ -181,6 +184,9 @@ static void update_link(panel_motor_t *m)
     m->link_age_ms++;
   }
   if (m->link_age_ms >= LINK_LOSS_MS) {
+    if (m->link_alive) {
+      m->link_hold = 1u;
+    }
     m->link_alive = 0u;
   }
 }
@@ -256,7 +262,8 @@ static void resolve(panel_motor_t *m, want_t *w)
   w->dir = m->dir;
   w->transport = LINK_TRANSPORT_STOP;
 
-  if (m->fault_latched || m->lamp || !m->link_alive || !m->tension_req || m->local_hold) {
+  if (m->fault_latched || m->lamp || !m->link_alive || !m->tension_req ||
+      m->local_hold || m->link_hold) {
     cancel_step(m);
   }
 
