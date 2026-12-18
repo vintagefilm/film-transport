@@ -42,10 +42,23 @@ static int32_t get_i32(const uint8_t *p)
   return (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24));
 }
 
+static uint32_t wire_rx_tick;   /* last good frame from the motor board's wire */
+
 static void handle_frame(uint8_t port, uint8_t type, const uint8_t *p, uint8_t len)
 {
+  uint32_t now = HAL_GetTick();
   machine_link.rx_frames++;
-  machine_link.last_rx_tick = HAL_GetTick();
+  /* The real motor board wins: while it has spoken in the last second,
+   * frames from the PC stand-in are ignored, so two frame counters never mix. */
+  if (port == 1)
+  {
+    wire_rx_tick = now;
+  }
+  else if (wire_rx_tick != 0 && now - wire_rx_tick < LINK_LOSS_MS)
+  {
+    return;
+  }
+  machine_link.last_rx_tick = now;
   machine_link.source = port;
 
   if (type == ML_TELEMETRY && len >= 10)

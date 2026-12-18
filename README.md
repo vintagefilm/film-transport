@@ -67,7 +67,8 @@ prompt it is:
     powershell -ExecutionPolicy Bypass -File panel\pc\machine-sim.ps1   # Ctrl+C stops it
 
 The panel's frame counter only moves while the simulator or the motor board
-is answering; the panel itself does not count frames.
+is answering; the panel itself does not count frames. When the motor board is
+on the wire, the panel listens only to it and ignores the simulator.
 
 **Build and flash:** `panel/flash.ps1` builds with the TouchGFX CLI and
 flashes internal flash plus the board's W25Q64 (fonts live there) with
