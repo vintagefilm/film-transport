@@ -34,7 +34,7 @@ $sp.ReadTimeout = 50
 $sp.Open()
 Write-Host "Machine simulator on $Port at $Fps fps. Ctrl-C to stop."
 
-$transport = 0; $tensionWanted = $false; $tensionAt = 0.0; $tensioned = $false; $lampOn = $false; $framing = 0; $exposure = 500; $frame = 0.0; $panelSeen = $false
+$transport = 0; $tensionWanted = $false; $tensionAt = 0.0; $tensioned = $false; $lampOn = $false; $framing = 0; $exposure = 500; $frame = 0.0; $panelSeen = $false; $runFps = $Fps; $rate = 0.0
 $buf = New-Object System.Collections.Generic.List[byte]
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $lastTick = 0.0; $lastSend = 0.0; $lastStepSeq = -1
@@ -58,6 +58,7 @@ try {
         $t = $p[1]; $fr = [BitConverter]::ToInt16($p, 2); $ex = [BitConverter]::ToUInt16($p, 4)
         $tw = ($len -ge 7) -and (($p[6] -band 1) -ne 0)
         $lw = ($len -ge 7) -and (($p[6] -band 2) -ne 0)
+        if ($len -ge 8 -and $p[7] -gt 0 -and $p[7] -ne $runFps) { $runFps = [double]$p[7]; Write-Host ('{0:HH:mm:ss}  panel: RUN SPEED {1} fps' -f (Get-Date), $runFps) }
         if ($lw -ne $lampOn) { $lampOn = $lw; Write-Host ('{0:HH:mm:ss}  panel: PREVIEW LAMP {1}' -f (Get-Date), $(if ($lw) { 'ON' } else { 'OFF' })) }
         if ($tw -ne $tensionWanted) { $tensionWanted = $tw; $tensionAt = $clock.Elapsed.TotalSeconds + 1.0; Write-Host ('{0:HH:mm:ss}  panel: TENSION {1}' -f (Get-Date), $(if ($tw) { 'ON' } else { 'OFF' })) }
         if (-not $panelSeen -or $t -ne $transport -or $fr -ne $framing -or $ex -ne $exposure) {
@@ -78,7 +79,9 @@ try {
     $now = $clock.Elapsed.TotalSeconds
     # the machine refuses to move the film without tension or with the preview lamp on
     $moving = $speed[$transport]; if (-not $tensioned -or $lampOn) { $moving = 0 }
-    $frame += $moving * $Fps * ($now - $lastTick)
+    # PLAY runs at the speed set on the panel; fast wind is FastSpeed x the base fps
+    $rate = if ([math]::Abs($moving) -eq 1) { $moving * $runFps } else { $moving * $Fps }
+    $frame += $rate * ($now - $lastTick)
     $lastTick = $now
 
     # ---- telemetry, 10 per second
@@ -91,7 +94,7 @@ try {
       if ($lampOn) { $flags = $flags -bor 0x02 }                         # PREVIEW preview lamp on
       if ($tensioned) { $flags = $flags -bor 0x04 }                      # TENSION film is taut
       if ([math]::Abs($framing) -ge 500) { $flags = $flags -bor 0x08 }   # LIMIT   framing at the end of its travel
-      $fpsX100 = if ($moving -eq 0) { 0 } else { [int]([math]::Abs($moving) * $Fps * 100) }
+      $fpsX100 = [int]([math]::Abs($rate) * 100)
       if ($fpsX100 -gt 65535) { $fpsX100 = 65535 }
       $pl = New-Object System.Collections.Generic.List[byte]
       $pl.Add(1); $pl.Add([byte]$transport)

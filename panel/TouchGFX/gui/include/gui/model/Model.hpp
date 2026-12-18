@@ -32,6 +32,7 @@ public:
         ACT_TENSION,      /* film tension on / off (screen) */
         ACT_LAMP,         /* preview lamp on / off (screen) */
         ACT_PLAY_REV_PAUSE, /* playing reverse -> pause, otherwise play reverse */
+        ACT_FPS,          /* next run speed: 6, 12, 16, 18, 24 fps (screen) */
         ACT_COUNT
     };
 
@@ -58,6 +59,7 @@ public:
     bool machineAlive() const { return linkAlive; }
     bool tension() const { return tensionOn; }
     bool lamp() const { return lampOn; }
+    uint8_t fpsSet() const;
     uint8_t interlock() const;
 
     static bool isMoving(uint8_t transport);
@@ -71,6 +73,7 @@ protected:
     void readMachine(uint32_t now);
     void setTension(bool on);
     void setLamp(bool on);
+    void nextFps();
     void pushNeoPixels();
 
     ModelListener* modelListener;
@@ -89,6 +92,7 @@ protected:
 
     bool tensionOn;
     bool lampOn;
+    uint8_t fpsIndex;       /* into FPS_CHOICES */
     bool linkAlive;
     uint32_t lastTelemetry;
 };

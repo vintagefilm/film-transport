@@ -14,6 +14,7 @@ void Screen1Presenter::activate()
     view.showMachineLink(model->machineAlive());
     view.showTension(model->tension());
     view.showLamp(model->lamp());
+    view.showFpsSet(model->fpsSet());
 }
 
 void Screen1Presenter::deactivate()
@@ -48,6 +49,11 @@ void Screen1Presenter::telemetryUpdated(int32_t frame, uint16_t fpsX100, uint16_
 void Screen1Presenter::tensionChanged(bool on)
 {
     view.showTension(on);
+}
+
+void Screen1Presenter::fpsSetChanged(uint8_t fps)
+{
+    view.showFpsSet(fps);
 }
 
 void Screen1Presenter::lampChanged(bool on)

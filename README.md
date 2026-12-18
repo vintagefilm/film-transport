@@ -15,7 +15,7 @@ Control electronics for a film transport: a touchscreen control panel and the
 TouchGFX 4.27 app, landscape 480 x 320, built from Riverdi's TouchGFX board
 setup for this kit (FreeRTOS, DMA2D).
 
-**Screen:** frame counter, fps and timecode from the motor board; the
+**Screen:** FPS SET button (top left; each touch steps 6, 12, 16, 18, 24 fps, the run speed sent to the motor board); frame counter, fps and timecode from the motor board; the
 transport state; TENSION and preview LAMP buttons above the framing and
 exposure dials; four status lamps reported by the motor board (MOTOR,
 PREVIEW, TENSION, LIMIT); seven touch buttons for the transport.

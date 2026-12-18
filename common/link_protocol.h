@@ -19,11 +19,14 @@
  *
  * Panel -> motor board
  *   0x10 PANEL_STATE  every 200 ms and at once on every change; also the heartbeat
- *        u8 version | u8 transport | i16 framing | u16 exposure | u8 flags
+ *        u8 version | u8 transport | i16 framing | u16 exposure | u8 flags | u8 fps_set
  *        flags: LINK_PANEL_TENSION       tension on: feed/take-up and dancer motors
  *                                        hold the film taut
  *               LINK_PANEL_PREVIEW_LAMP  dim preview lamp on (look at the frame, not
  *                                        for capture); the transport stands still
+ *        fps_set:    the run speed the operator chose, in frames per second
+ *                    (LINK_FPS_CHOICES). The motor board runs PLAY at this speed,
+ *                    or as close below it as it can; TELEMETRY fps reports the real speed.
  *   0x11 STEP         one per press of a step key or button
  *        u8 seq | i8 frames (+1 forward, -1 back)
  *        seq counts up by one per STEP frame; a repeat of the last seq is a duplicate.
@@ -56,6 +59,8 @@
 #define LINK_PROTOCOL_VERSION 1
 #define LINK_BAUD             115200
 #define LINK_MAX_PAYLOAD      32
+#define LINK_FPS_CHOICES      { 6, 12, 16, 18, 24 }   /* PANEL_STATE fps_set values */
+#define LINK_FPS_DEFAULT      24
 #define LINK_LOSS_MS          1000   /* no frame for this long = link lost */
 
 #define LINK_SOF              0xA5

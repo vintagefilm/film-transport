@@ -25,7 +25,7 @@ What the panel sends:
 
 | Type | When | Payload |
 |---|---|---|
-| `0x10` PANEL_STATE | every 200 ms and on every change | version, transport, framing (-500..+500), exposure (0..1000 = 0-100 %), flags (bit 0 tension, bit 1 preview lamp) |
+| `0x10` PANEL_STATE | every 200 ms and on every change | version, transport, framing (-500..+500), exposure (0..1000 = 0-100 %), flags (bit 0 tension, bit 1 preview lamp), fps_set (run speed chosen on the panel: 6, 12, 16, 18 or 24) |
 | `0x11` STEP | once per step press | seq (counts up; a repeat is a duplicate), frames (+1 / -1) |
 
 What the motor board must send:
@@ -51,7 +51,10 @@ film, so it must enforce them too:
    Ignore play, fast wind and STEP otherwise.
 2. When tension goes off, or the preview lamp goes on, stop the transport.
 3. If no PANEL_STATE arrives for 1 s (`LINK_LOSS_MS`), stop the transport.
-4. Set the TENSION flag only once the film is actually taut (the panel shows
+4. Run PLAY (forward and reverse) at fps_set, or as close below it as the
+   film allows, and report the real speed in TELEMETRY fps. fps_set is also
+   the speed to write into the video output metadata (to be designed).
+5. Set the TENSION flag only once the film is actually taut (the panel shows
    "TENSIONING" until then), and clear it when tension is released.
 
 ## How to test without the panel

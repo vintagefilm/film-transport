@@ -68,6 +68,7 @@ typedef struct
   uint32_t rx_frames;        /* 40  any good frame                              */
   uint32_t rx_errors;        /* 44  bad CRC, overrun, noise                     */
   uint32_t ui_ticks;         /* 48  Model::tick() count                         */
+  uint8_t  fps_set;          /* 52  run speed chosen on the screen, fps         */
 } machine_link_t;
 
 extern volatile machine_link_t machine_link;
