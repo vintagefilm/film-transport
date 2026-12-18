@@ -47,17 +47,17 @@ if ($Action -ge 1) {
   Show-Link | Format-List
 }
 function Show-Input {
-  $d = Read-Bytes $inl 128
+  $d = Read-Bytes $inl 160
   $p = $d[12]
-  $found = (0..15 | Where-Object { [BitConverter]::ToUInt16($d, 96 + 2 * $_) } | ForEach-Object { '0x{0:X2}={1}' -f (0x30 + $_), [BitConverter]::ToUInt16($d, 96 + 2 * $_) }) -join ' '
+  $found = (0..31 | Where-Object { [BitConverter]::ToUInt16($d, 96 + 2 * $_) } | ForEach-Object { '{0}:0x{1:X2}={2}' -f ('L','R')[[int][Math]::Floor($_ / 16)], (0x30 + $_ % 16), [BitConverter]::ToUInt16($d, 96 + 2 * $_) }) -join ' '
   [pscustomobject]@{
     inputMagic = '0x{0:X8}' -f [BitConverter]::ToUInt32($d, 0)
     polls      = [BitConverter]::ToUInt32($d, 4)
     i2cErrors  = [BitConverter]::ToUInt32($d, 8)
     boards     = 'keyBoards={0} dialA={1} dialB={2}' -f (($p -shr 4) -band 3), (($p -shr 1) -band 1), (($p -shr 2) -band 1)
     found      = $found
-    keyAddr    = ($d[93..95] | ForEach-Object { '0x{0:X2}' -f $_ }) -join ' '
-    dialAddr   = ($d[91..92] | ForEach-Object { '0x{0:X2}' -f $_ }) -join ' '
+    keyAddr    = ($d[93..95] | ForEach-Object { if ($_ -eq 0) { '-' } else { '{0}:0x{1:X2}' -f ('L','R')[$_ -shr 7], ($_ -band 0x7F) } }) -join ' '
+    dialAddr   = ($d[91..92] | ForEach-Object { if ($_ -eq 0) { '-' } else { '{0}:0x{1:X2}' -f ('L','R')[$_ -shr 7], ($_ -band 0x7F) } }) -join ' '
     keysHeld   = '0x{0:X3}' -f [BitConverter]::ToUInt16($d, 16)
     dialPos    = '{0} {1}' -f [BitConverter]::ToInt32($d, 20), [BitConverter]::ToInt32($d, 24)
   }

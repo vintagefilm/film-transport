@@ -26,6 +26,7 @@ public:
     void showMachineLink(bool alive);
     void showTension(bool on);
     void showLamp(bool on);
+    void showFpsSet(uint8_t fps);
     void showBlocked(uint8_t reason);
     void showTelemetry(int32_t frame, uint16_t fpsX100, uint16_t flags, uint8_t machineTransport);
 
@@ -56,6 +57,12 @@ protected:
     touchgfx::Box tensionBox;
     touchgfx::TextAreaWithOneWildcard tensionText;
     touchgfx::Unicode::UnicodeChar tensionBuffer[16];
+    /* run speed button, left of the frame counter: touch steps 6/12/16/18/24 */
+    touchgfx::Box fpsBox;
+    touchgfx::TextAreaWithOneWildcard fpsNumber;
+    touchgfx::Unicode::UnicodeChar fpsNumberBuffer[4];
+    touchgfx::TextAreaWithOneWildcard fpsLabel;
+    touchgfx::Unicode::UnicodeChar fpsLabelBuffer[10];
     touchgfx::Box lampBox;
     touchgfx::TextAreaWithOneWildcard lampText;
     touchgfx::Unicode::UnicodeChar lampBuffer[16];

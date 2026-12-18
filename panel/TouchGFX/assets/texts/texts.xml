@@ -11,7 +11,7 @@
       <Text Id="__SingleUse_STAT" Alignment="Right" TypographyId="Default">
         <Translation Language="GB">&lt;&gt;</Translation>
       </Text>
-      <Text Id="__SingleUse_FRAM" Alignment="Center" TypographyId="Huge">
+      <Text Id="__SingleUse_FRAM" Alignment="Right" TypographyId="Huge">
         <Translation Language="GB">&lt;&gt;</Translation>
       </Text>
       <Text Id="__SingleUse_INFO" Alignment="Center" TypographyId="Default">

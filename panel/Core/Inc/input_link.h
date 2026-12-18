@@ -1,13 +1,16 @@
 /*
- * Adafruit seesaw I2C input boards on I2C3 (PC0 = SCL on A5, PC1 = SDA on A4).
+ * Adafruit seesaw I2C input boards on two I2C buses:
+ *   left  bus: I2C3, PC0 = SCL (A5, CN9 pin 11),  PC1 = SDA (A4, CN9 pin 9)
+ *   right bus: I2C4, PF14 = SCL (D4, CN10 pin 8), PF15 = SDA (D2, CN10 pin 12)
  *
  * The boards are found by type, not by fixed address: about once a second the
- * input task looks at 0x30..0x3F (every address the jumpers on these boards can
- * give), asks each new board for its seesaw product number and sorts it in:
+ * input task looks at 0x30..0x3F on each bus (every address the jumpers on
+ * these boards can give), asks each new board for its seesaw product number
+ * and sorts it in, left bus first, then by address:
  *   product 4980        NeoKey 1x4 QT: four keys (pins 4..7), NeoPixels on pin 3.
- *                       Up to INPUT_MAX_KEY_BOARDS, lowest address = keys 1..4.
+ *                       Up to INPUT_MAX_KEY_BOARDS; the first = keys 1..4.
  *   any other product   treated as an I2C QT rotary encoder (4991, 5880):
- *                       lowest address = dial A, next = dial B.
+ *                       the first = dial A, the next = dial B.
  * A board that stops answering is dropped and picked up again when it is back,
  * so boards can be plugged in while it runs.
  *
@@ -23,6 +26,7 @@
 extern "C" {
 #endif
 
+#define INPUT_BUSES          2
 #define INPUT_MAX_KEY_BOARDS 3
 #define INPUT_MAX_KEYS       (4 * INPUT_MAX_KEY_BOARDS)
 
@@ -53,11 +57,12 @@ typedef struct
   uint32_t rgb_version;    /*  84  bump after changing key_rgb / dial_rgb               */
   int8_t   debug_turn_a;   /*  88  write a step count over ST-LINK to "turn" dial A     */
   int8_t   debug_turn_b;   /*  89  ... dial B                                           */
-  uint8_t  scan_count;     /*  90  addresses 0x30..0x3F that answered                   */
-  uint8_t  dial_addr[2];   /*  91  address of dial A, dial B (0 = none)                 */
-  uint8_t  key_addr[INPUT_MAX_KEY_BOARDS]; /* 93  address of each NeoKey (0 = none)     */
-  uint16_t product[16];    /*  96  seesaw product number seen at 0x30 + i (0 = none)    */
-} input_link_t;            /* 128 bytes */
+  uint8_t  scan_count;     /*  90  addresses that answered, both buses                  */
+  uint8_t  dial_addr[2];   /*  91  address of dial A, dial B (0 = none, +0x80 = right bus) */
+  uint8_t  key_addr[INPUT_MAX_KEY_BOARDS]; /* 93  address of each NeoKey (+0x80 = right) */
+  uint16_t product[32];    /*  96  seesaw product number at 0x30 + i, left bus 0..15,
+                                   right bus 16..31 (0 = none)                           */
+} input_link_t;            /* 160 bytes */
 
 extern volatile input_link_t input_link;
 

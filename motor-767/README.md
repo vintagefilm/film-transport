@@ -167,21 +167,48 @@ it. Bump `LINK_PROTOCOL_VERSION` if the meaning of a field changes.
   init 0, over type, len and payload; `link_crc8()`). Little-endian.
   Ignore unknown types and extra payload bytes.
 
-Panel → motor: `0x10` PANEL_STATE (every 200 ms and on change),
-`0x11` STEP. Motor → panel: `0x80` TELEMETRY about 10 times a second.
-Transport values: 0 stop, 1 pause, 2 play, 3 play reverse, 4 fast
-forward, 5 fast reverse. Telemetry flags: bit 0 MOTOR, bit 1 PREVIEW,
-bit 2 TENSION, bit 3 LIMIT.
+What the panel sends:
 
-Rules the motor board must keep once the link exists (the panel
-already does; this blinky does not, because nothing is talking to it):
+| Type | When | Payload |
+|---|---|---|
+| `0x10` PANEL_STATE | every 200 ms and on every change | version, transport, framing (-500..+500), exposure (0..1000 = 0-100 %), flags (bit 0 tension, bit 1 preview lamp), fps_set (run speed chosen on the panel: 6, 12, 16, 18 or 24) |
+| `0x11` STEP | once per step press | seq (counts up; a repeat is a duplicate), frames (+1 / -1) |
 
-1. Film moves only while tension is on and the preview lamp is off.
-2. Tension off, or the preview lamp on, stops the transport.
-3. No PANEL_STATE for 1 s (`LINK_LOSS_MS`) stops the transport.
-4. The TENSION flag is set only once the film is actually taut.
+What the motor board must send:
 
-`../panel/pc/machine-sim.ps1` is the PC stand-in for that behaviour.
+| Type | When | Payload |
+|---|---|---|
+| `0x80` TELEMETRY | about 10 times a second | version, transport (what it is actually doing), flags, frame counter (i32), fps x 100 |
+
+Telemetry flags, shown on the panel as lamps: bit 0 MOTOR, bit 1
+PREVIEW, bit 2 TENSION, bit 3 LIMIT. Transport values: 0 stop, 1 pause,
+2 play, 3 play reverse, 4 fast forward, 5 fast reverse.
+
+Rules the motor board must keep once the link exists (the panel already
+does; this blinky does not, because nothing is talking to it):
+
+1. The film moves only while tension is on and the preview lamp is off.
+   Ignore play, fast wind and STEP otherwise.
+2. When tension goes off, or the preview lamp goes on, stop the transport.
+3. If no PANEL_STATE arrives for 1 s (`LINK_LOSS_MS`), stop the transport.
+4. Run PLAY (forward and reverse) at fps_set, or as close below it as the
+   film allows, and report the real speed in TELEMETRY fps. fps_set is also
+   the speed to write into the video output metadata (to be designed).
+5. Set the TENSION flag only once the film is actually taut (the panel shows
+   "TENSIONING" until then), and clear it when tension is released.
+
+`../panel/pc/machine-sim.ps1` is a PC stand-in for this board. It shows the
+expected behaviour: the frame counter at the chosen fps (8x for fast wind),
+tension taking a second to come up, and the rules above.
+
+## Still open
+
+This blinky settles the board (NUCLEO-F767ZI), the first drive
+(iSV57T-180S on PE9 / PF13 / PF14), and a bench ramp. USART3 is the
+ST-LINK console, so the panel link still needs its own UART. Also
+still open: feed and take-up motors, the framing motor, dancer-arm
+tension, the preview lamp, frame counting, what framing -500..+500
+means in steps, and how a film-break or stall is reported.
 
 ## Bench notes
 

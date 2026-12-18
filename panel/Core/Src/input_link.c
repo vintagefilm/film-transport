@@ -1,12 +1,26 @@
-/* Polls the Adafruit seesaw key and encoder boards on I2C3. See input_link.h. */
+/* Polls the Adafruit seesaw key and encoder boards on two I2C buses. See input_link.h. */
 #include "main.h"
 #include "cmsis_os2.h"
 #include "input_link.h"
 
 volatile input_link_t input_link;
 
-static I2C_HandleTypeDef hi2c3;
-static void i2c3_init(void);
+/* The two buses: 0 = left (I2C3), 1 = right (I2C4). */
+typedef struct
+{
+  I2C_TypeDef  *instance;
+  GPIO_TypeDef *port;
+  uint16_t      scl, sda;
+  uint8_t       af;
+  I2C_HandleTypeDef h;
+} bus_t;
+
+static bus_t buses[INPUT_BUSES] = {
+  { I2C3, GPIOC, GPIO_PIN_0,  GPIO_PIN_1,  GPIO_AF4_I2C3 },   /* PC0 SCL (CN9-11), PC1 SDA (CN9-9)   */
+  { I2C4, GPIOF, GPIO_PIN_14, GPIO_PIN_15, GPIO_AF4_I2C4 },   /* PF14 SCL (CN10-8), PF15 SDA (CN10-12) */
+};
+static bus_t *bus;   /* the bus the seesaw calls below talk to */
+static void bus_init(bus_t *b);
 
 /* seesaw registers */
 #define SS_STATUS        0x00
@@ -42,10 +56,10 @@ static const int8_t DIAL_DIR[2] = { +1, +1 };
 static void i2c_failed(void)
 {
   input_link.i2c_errors++;
-  if (__HAL_I2C_GET_FLAG(&hi2c3, I2C_FLAG_BUSY) || hi2c3.State != HAL_I2C_STATE_READY)
+  if (__HAL_I2C_GET_FLAG(&bus->h, I2C_FLAG_BUSY) || bus->h.State != HAL_I2C_STATE_READY)
   {
-    HAL_I2C_DeInit(&hi2c3);
-    i2c3_init();
+    HAL_I2C_DeInit(&bus->h);
+    bus_init(bus);
   }
 }
 
@@ -61,7 +75,7 @@ static int ss_write(uint8_t addr, uint8_t base, uint8_t reg, const uint8_t *data
   for (uint8_t i = 0; i < n; i++) buf[2 + i] = data[i];
   for (int attempt = 0; attempt < 2; attempt++)
   {
-    if (HAL_I2C_Master_Transmit(&hi2c3, (uint16_t)(addr << 1), buf, (uint16_t)(2 + n), 20) == HAL_OK)
+    if (HAL_I2C_Master_Transmit(&bus->h, (uint16_t)(addr << 1), buf, (uint16_t)(2 + n), 20) == HAL_OK)
     {
       SS_GAP();
       return 0;
@@ -77,10 +91,10 @@ static int ss_read(uint8_t addr, uint8_t base, uint8_t reg, uint8_t *data, uint8
   uint8_t cmd[2] = { base, reg };
   for (int attempt = 0; attempt < 2; attempt++)
   {
-    if (HAL_I2C_Master_Transmit(&hi2c3, (uint16_t)(addr << 1), cmd, 2, 20) == HAL_OK)
+    if (HAL_I2C_Master_Transmit(&bus->h, (uint16_t)(addr << 1), cmd, 2, 20) == HAL_OK)
     {
       SS_GAP();
-      if (HAL_I2C_Master_Receive(&hi2c3, (uint16_t)(addr << 1), data, n, 20) == HAL_OK)
+      if (HAL_I2C_Master_Receive(&bus->h, (uint16_t)(addr << 1), data, n, 20) == HAL_OK)
       {
         return 0;
       }
@@ -141,60 +155,65 @@ static int neo_show(uint8_t addr, const volatile uint32_t *rgb, uint8_t count)
 }
 /* A reset in the middle of a transfer can leave a board holding SDA low.
  * Clock SCL by hand until it lets go, then send a STOP. */
-static void bus_recover(void)
+static void bus_recover(bus_t *b)
 {
   GPIO_InitTypeDef gpio = {0};
-  __HAL_RCC_GPIOC_CLK_ENABLE();
-  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0 | GPIO_PIN_1, GPIO_PIN_SET);
-  gpio.Pin = GPIO_PIN_0 | GPIO_PIN_1;
+  HAL_GPIO_WritePin(b->port, b->scl | b->sda, GPIO_PIN_SET);
+  gpio.Pin = b->scl | b->sda;
   gpio.Mode = GPIO_MODE_OUTPUT_OD;
   gpio.Pull = GPIO_PULLUP;
   gpio.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOC, &gpio);
+  HAL_GPIO_Init(b->port, &gpio);
   for (int i = 0; i < 18; i++)
   {
-    HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_0);   /* SCL */
+    HAL_GPIO_TogglePin(b->port, b->scl);
     for (volatile int d = 0; d < 400; d++) {}
   }
-  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0, GPIO_PIN_SET);
-  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_1, GPIO_PIN_RESET);   /* SDA low ... */
+  HAL_GPIO_WritePin(b->port, b->scl, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(b->port, b->sda, GPIO_PIN_RESET);   /* SDA low ... */
   for (volatile int d = 0; d < 400; d++) {}
-  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_1, GPIO_PIN_SET);     /* ... then high while SCL is high: STOP */
+  HAL_GPIO_WritePin(b->port, b->sda, GPIO_PIN_SET);     /* ... then high while SCL is high: STOP */
   for (volatile int d = 0; d < 400; d++) {}
 }
 
-static void i2c3_init(void)
+static void bus_init(bus_t *b)
 {
-  bus_recover();
-  RCC_PeriphCLKInitTypeDef clk = {0};
   GPIO_InitTypeDef gpio = {0};
+  bus_recover(b);
 
-  clk.PeriphClockSelection = RCC_PERIPHCLK_I2C3;
-  clk.I2c3ClockSelection = RCC_I2C3CLKSOURCE_PCLK3;
-  HAL_RCCEx_PeriphCLKConfig(&clk);
-
-  __HAL_RCC_GPIOC_CLK_ENABLE();
-  gpio.Pin = GPIO_PIN_0 | GPIO_PIN_1;          /* PC0 = I2C3_SCL, PC1 = I2C3_SDA */
+  gpio.Pin = b->scl | b->sda;
   gpio.Mode = GPIO_MODE_AF_OD;
   gpio.Pull = GPIO_PULLUP;                     /* the boards have 10k pull-ups as well */
   gpio.Speed = GPIO_SPEED_FREQ_LOW;
-  gpio.Alternate = GPIO_AF4_I2C3;
-  HAL_GPIO_Init(GPIOC, &gpio);
-  __HAL_RCC_I2C3_CLK_ENABLE();
+  gpio.Alternate = b->af;
+  HAL_GPIO_Init(b->port, &gpio);
 
-  hi2c3.Instance = I2C3;
-  hi2c3.Init.Timing = 0x30909DEC;              /* 100 kHz from a 160 MHz kernel clock */
-  hi2c3.Init.OwnAddress1 = 0;
-  hi2c3.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
-  hi2c3.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
-  hi2c3.Init.OwnAddress2 = 0;
-  hi2c3.Init.OwnAddress2Masks = I2C_OA2_NOMASK;
-  hi2c3.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
-  hi2c3.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
-  HAL_I2C_Init(&hi2c3);
-  HAL_I2CEx_ConfigAnalogFilter(&hi2c3, I2C_ANALOGFILTER_ENABLE);
+  b->h.Instance = b->instance;
+  b->h.Init.Timing = 0x30909DEC;               /* 100 kHz from a 160 MHz kernel clock */
+  b->h.Init.OwnAddress1 = 0;
+  b->h.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+  b->h.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+  b->h.Init.OwnAddress2 = 0;
+  b->h.Init.OwnAddress2Masks = I2C_OA2_NOMASK;
+  b->h.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+  b->h.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+  HAL_I2C_Init(&b->h);
+  HAL_I2CEx_ConfigAnalogFilter(&b->h, I2C_ANALOGFILTER_ENABLE);
 }
 
+/* Clocks for both buses: PCLK3 for I2C3, PCLK1 for I2C4, both 160 MHz. */
+static void buses_clock(void)
+{
+  RCC_PeriphCLKInitTypeDef clk = {0};
+  clk.PeriphClockSelection = RCC_PERIPHCLK_I2C3 | RCC_PERIPHCLK_I2C4;
+  clk.I2c3ClockSelection = RCC_I2C3CLKSOURCE_PCLK3;
+  clk.I2c4ClockSelection = RCC_I2C4CLKSOURCE_PCLK1;
+  HAL_RCCEx_PeriphCLKConfig(&clk);
+  __HAL_RCC_GPIOC_CLK_ENABLE();
+  __HAL_RCC_GPIOF_CLK_ENABLE();
+  __HAL_RCC_I2C3_CLK_ENABLE();
+  __HAL_RCC_I2C4_CLK_ENABLE();
+}
 static void apply_debug(void)
 {
   uint8_t k = input_link.debug_key;
@@ -215,7 +234,7 @@ static void apply_debug(void)
   }
 }
 
-/* What is known about each address 0x30..0x3F. */
+/* What is known about each address 0x30..0x3F on each bus. */
 enum { BOARD_NONE = 0, BOARD_KEYS, BOARD_DIAL };
 typedef struct
 {
@@ -226,15 +245,22 @@ typedef struct
   uint32_t shown;       /* rgb_version on its NeoPixels */
 } board_t;
 
-static board_t boards[ADDR_COUNT];
+#define SLOTS (INPUT_BUSES * ADDR_COUNT)   /* slot = bus * 16 + (address - 0x30) */
+static board_t boards[SLOTS];
+
+static uint8_t slot_addr(uint8_t s) { return (uint8_t)(ADDR_FIRST + s % ADDR_COUNT); }
+static bus_t  *slot_bus(uint8_t s)  { return &buses[s / ADDR_COUNT]; }
+/* What input_link shows for a slot: the address, plus 0x80 on the right bus. */
+static uint8_t slot_tag(uint8_t s)  { return (uint8_t)(slot_addr(s) | (s >= ADDR_COUNT ? 0x80 : 0)); }
 
 /* Set up a board that has just answered. Returns 0 when it is ready. */
-static int board_start(uint8_t addr, board_t *b)
+static int board_start(uint8_t s, board_t *b)
 {
+  uint8_t addr = slot_addr(s);
   uint32_t version;
   if (ss_read32(addr, SS_STATUS, SS_STATUS_VERSION, &version) != 0) return -1;
   uint16_t product = (uint16_t)(version >> 16);
-  input_link.product[addr - ADDR_FIRST] = product;
+  input_link.product[s] = product;
   b->shown = 0xFFFFFFFFu;
   b->sw_was = 0;
   b->keys_was = 0;
@@ -254,31 +280,32 @@ static int board_start(uint8_t addr, board_t *b)
   return 0;
 }
 
-/* Look for boards that are not known yet. Absent addresses just NACK. */
-static void discover(void)
+/* Look for boards that are not known yet on one bus. Absent addresses just NACK. */
+static uint8_t discover(uint8_t busno)
 {
   uint8_t answered = 0;
+  bus = &buses[busno];
   for (uint8_t i = 0; i < ADDR_COUNT; i++)
   {
-    uint8_t addr = (uint8_t)(ADDR_FIRST + i);
-    if (boards[i].type != BOARD_NONE) { answered++; continue; }
-    if (HAL_I2C_IsDeviceReady(&hi2c3, (uint16_t)(addr << 1), 1, 2) != HAL_OK) continue;
+    uint8_t s = (uint8_t)(busno * ADDR_COUNT + i);
+    if (boards[s].type != BOARD_NONE) { answered++; continue; }
+    if (HAL_I2C_IsDeviceReady(&bus->h, (uint16_t)(slot_addr(s) << 1), 1, 2) != HAL_OK) continue;
     answered++;
-    if (board_start(addr, &boards[i]) != 0) boards[i].type = BOARD_NONE;
+    if (board_start(s, &boards[s]) != 0) boards[s].type = BOARD_NONE;
   }
-  input_link.scan_count = answered;
   if (answered == 0)
   {
     /* nothing answers: free the bus and start the peripheral again */
-    HAL_I2C_DeInit(&hi2c3);
-    i2c3_init();
+    HAL_I2C_DeInit(&bus->h);
+    bus_init(bus);
   }
+  return answered;
 }
 
-static void drop(uint8_t i)
+static void drop(uint8_t s)
 {
-  boards[i].type = BOARD_NONE;
-  input_link.product[i] = 0;
+  boards[s].type = BOARD_NONE;
+  input_link.product[s] = 0;
 }
 
 static void input_task(void *arg)
@@ -286,7 +313,8 @@ static void input_task(void *arg)
   uint32_t round = 0;
   (void)arg;
 
-  i2c3_init();
+  buses_clock();
+  for (uint8_t n = 0; n < INPUT_BUSES; n++) bus_init(&buses[n]);
   input_link.magic = 0x494E5054UL;
 
   for (;;)
@@ -295,65 +323,69 @@ static void input_task(void *arg)
 
     if ((round % 50) == 0)
     {
-      discover();   /* about once a second */
+      /* about once a second */
+      input_link.scan_count = (uint8_t)(discover(0) + discover(1));
     }
 
-    /* Sort the boards into key boards and dials, lowest address first. */
+    /* Sort the boards into key boards and dials: left bus first, then by
+     * address. So the left NeoKey is keys 1..4 and the left dial is dial A. */
     uint8_t key_n = 0, dial_n = 0;
     uint8_t key_idx[INPUT_MAX_KEY_BOARDS], dial_idx[2];
-    for (uint8_t i = 0; i < ADDR_COUNT; i++)
+    for (uint8_t s = 0; s < SLOTS; s++)
     {
-      if (boards[i].type == BOARD_KEYS && key_n < INPUT_MAX_KEY_BOARDS) key_idx[key_n++] = i;
-      if (boards[i].type == BOARD_DIAL && dial_n < 2) dial_idx[dial_n++] = i;
+      if (boards[s].type == BOARD_KEYS && key_n < INPUT_MAX_KEY_BOARDS) key_idx[key_n++] = s;
+      if (boards[s].type == BOARD_DIAL && dial_n < 2) dial_idx[dial_n++] = s;
     }
 
     uint16_t held = 0;
     for (uint8_t k = 0; k < key_n; k++)
     {
-      uint8_t i = key_idx[k];
-      uint8_t addr = (uint8_t)(ADDR_FIRST + i);
+      uint8_t s = key_idx[k];
+      uint8_t addr = slot_addr(s);
       uint32_t bulk;
+      bus = slot_bus(s);
       if (ss_read32(addr, SS_GPIO, SS_GPIO_BULK, &bulk) == 0)
       {
         uint8_t keys = (uint8_t)((~bulk & KEY_MASK) >> 4);   /* pressed = low */
-        input_link.key_presses |= (uint16_t)((keys & ~boards[i].keys_was) << (4 * k));
-        boards[i].keys_was = keys;
+        input_link.key_presses |= (uint16_t)((keys & ~boards[s].keys_was) << (4 * k));
+        boards[s].keys_was = keys;
         held |= (uint16_t)(keys << (4 * k));
         uint32_t v = input_link.rgb_version;
-        if (boards[i].shown != v && neo_show(addr, &input_link.key_rgb[4 * k], 4) == 0)
+        if (boards[s].shown != v && neo_show(addr, &input_link.key_rgb[4 * k], 4) == 0)
         {
-          boards[i].shown = v;
+          boards[s].shown = v;
         }
       }
       else
       {
-        drop(i);
+        drop(s);
       }
     }
     input_link.keys = held;
 
     for (uint8_t d = 0; d < dial_n; d++)
     {
-      uint8_t i = dial_idx[d];
-      uint8_t addr = (uint8_t)(ADDR_FIRST + i);
+      uint8_t s = dial_idx[d];
+      uint8_t addr = slot_addr(s);
       uint32_t raw, bulk;
+      bus = slot_bus(s);
       if (ss_read32(addr, SS_ENCODER, SS_ENC_POSITION, &raw) == 0 &&
           ss_read32(addr, SS_GPIO, SS_GPIO_BULK, &bulk) == 0)
       {
-        input_link.dial_pos[d] += DIAL_DIR[d] * ((int32_t)raw - boards[i].last_raw);
-        boards[i].last_raw = (int32_t)raw;
+        input_link.dial_pos[d] += DIAL_DIR[d] * ((int32_t)raw - boards[s].last_raw);
+        boards[s].last_raw = (int32_t)raw;
         uint8_t sw = (bulk & DIAL_SW) ? 0 : 1;
-        if (sw && !boards[i].sw_was) input_link.dial_presses |= (uint8_t)(1u << d);
-        boards[i].sw_was = sw;
+        if (sw && !boards[s].sw_was) input_link.dial_presses |= (uint8_t)(1u << d);
+        boards[s].sw_was = sw;
         uint32_t v = input_link.rgb_version;
-        if (boards[i].shown != v && neo_show(addr, &input_link.dial_rgb[d], 1) == 0)
+        if (boards[s].shown != v && neo_show(addr, &input_link.dial_rgb[d], 1) == 0)
         {
-          boards[i].shown = v;
+          boards[s].shown = v;
         }
       }
       else
       {
-        drop(i);
+        drop(s);
       }
     }
 
@@ -362,12 +394,12 @@ static void input_task(void *arg)
     if (key_n) present |= INPUT_PRESENT_KEYS;
     for (uint8_t d = 0; d < 2; d++)
     {
-      input_link.dial_addr[d] = d < dial_n ? (uint8_t)(ADDR_FIRST + dial_idx[d]) : 0;
+      input_link.dial_addr[d] = d < dial_n ? slot_tag(dial_idx[d]) : 0;
       if (d < dial_n) present |= (uint8_t)(INPUT_PRESENT_DIAL_A << d);
     }
     for (uint8_t k = 0; k < INPUT_MAX_KEY_BOARDS; k++)
     {
-      input_link.key_addr[k] = k < key_n ? (uint8_t)(ADDR_FIRST + key_idx[k]) : 0;
+      input_link.key_addr[k] = k < key_n ? slot_tag(key_idx[k]) : 0;
     }
     input_link.present = present;
 
@@ -375,8 +407,7 @@ static void input_task(void *arg)
     round++;
     osDelay(20);
   }
-}
-void input_link_start(void)
+}void input_link_start(void)
 {
   static const osThreadAttr_t attr = {
     .name = "inputTask",

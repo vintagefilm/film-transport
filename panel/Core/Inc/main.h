@@ -66,10 +66,7 @@ void Error_Handler(void);
 #define BUTTON_USER_GPIO_Port GPIOC
 #define VSYNC_FREQ_Pin GPIO_PIN_13
 #define VSYNC_FREQ_GPIO_Port GPIOF
-#define RENDER_TIME_Pin GPIO_PIN_14
-#define RENDER_TIME_GPIO_Port GPIOF
-#define FRAME_RATE_Pin GPIO_PIN_15
-#define FRAME_RATE_GPIO_Port GPIOF
+/* PF14 and PF15 (RENDER_TIME, FRAME_RATE debug outputs) are the right I2C bus now. */
 #define LCD_RESET_Pin GPIO_PIN_11
 #define LCD_RESET_GPIO_Port GPIOE
 #define LCD_TE_Pin GPIO_PIN_13

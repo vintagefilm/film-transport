@@ -162,12 +162,13 @@ static void send_state(void)
 {
   int16_t fr = machine_link.framing;
   uint16_t ex = machine_link.exposure;
-  uint8_t p[7] = {
+  uint8_t p[8] = {
     ML_PROTOCOL_VERSION,
     machine_link.transport,
     (uint8_t)fr, (uint8_t)((uint16_t)fr >> 8),
     (uint8_t)ex, (uint8_t)(ex >> 8),
-    machine_link.panel_flags
+    machine_link.panel_flags,
+    machine_link.fps_set
   };
   send_frame(ML_PANEL_STATE, p, sizeof p);
 }
@@ -256,6 +257,7 @@ void machine_link_init(void)
   machine_link.exposure = 500;
   uart_setup(&huart1, USART1, USART1_IRQn);
   uart_setup(&huart3, USART3, USART3_IRQn);
+  machine_link.fps_set = LINK_FPS_DEFAULT;
   machine_link.magic = 0x4D4C4E4BUL;
 }
 

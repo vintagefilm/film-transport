@@ -146,6 +146,25 @@ void Screen1View::setupScreen()
         add(lampLabels[i]);
     }
 
+    /* The frame counter sits on the right (its text is right-aligned), with the
+     * fps and timecode line under it. The run speed button takes the left. */
+    frameText.setPosition(150, 28, 322, 68);
+    infoText.setPosition(150, 96, 322, 26);
+    fpsBox.setPosition(8, 32, 130, 86);
+    fpsBox.setColor(rgb(40, 48, 66));
+    add(fpsBox);
+    fpsNumber.setTypedText(touchgfx::TypedText(T___SINGLEUSE_FRAM));
+    fpsNumber.setWildcard(fpsNumberBuffer);
+    fpsNumber.setColor(rgb(255, 255, 255));
+    fpsNumber.setPosition(8, 26, 110, 68);
+    add(fpsNumber);
+    setText(fpsLabelBuffer, 10, "FPS SET");
+    fpsLabel.setTypedText(touchgfx::TypedText(T___SINGLEUSE_INPT));
+    fpsLabel.setWildcard(fpsLabelBuffer);
+    fpsLabel.setColor(rgb(150, 160, 180));
+    fpsLabel.setPosition(8, 90, 130, 26);
+    add(fpsLabel);
+
     /* TENSION above the framing dial, preview LAMP above the exposure dial.
      * Both are screen buttons: touch toggles them. */
     setupScreenButton(tensionBox, tensionText, tensionBuffer, 8);
@@ -227,6 +246,11 @@ void Screen1View::handleClickEvent(const ClickEvent& evt)
         presenter->buttonPressed(Model::ACT_TENSION);
         return;
     }
+    if (fpsBox.getRect().intersect(evt.getX(), evt.getY()))
+    {
+        presenter->buttonPressed(Model::ACT_FPS);
+        return;
+    }
     if (lampBox.getRect().intersect(evt.getX(), evt.getY()))
     {
         presenter->buttonPressed(Model::ACT_LAMP);
@@ -249,6 +273,16 @@ void Screen1View::handleTickEvent()
         flashButton = NO_BUTTON;
         paintButtons();
     }
+}
+
+void Screen1View::showFpsSet(uint8_t fps)
+{
+    fpsNumber.invalidate();
+    Unicode::snprintf(fpsNumberBuffer, 4, "%d", fps);
+    /* the number font is right-aligned: size the box to the digits and centre it */
+    fpsNumber.resizeToCurrentText();
+    fpsNumber.setX((int16_t)(8 + (130 - fpsNumber.getWidth()) / 2));
+    fpsNumber.invalidate();
 }
 
 void Screen1View::showTransport(uint8_t t, int8_t step)

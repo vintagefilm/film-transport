@@ -25,10 +25,12 @@ struct KeyBinding
 };
 
 const KeyBinding KEY_MAP[] = {
-    { Model::ACT_STOP, Model::ACT_NONE },
-    { Model::ACT_PLAY_REV_PAUSE, Model::ACT_NONE },
-    { Model::ACT_STEP_REV, Model::ACT_NONE },
+    /* left NeoKey, mounted upside down: its key 4 is at the left */
     { Model::ACT_FAST_REV, Model::ACT_NONE },
+    { Model::ACT_STEP_REV, Model::ACT_NONE },
+    { Model::ACT_PLAY_REV_PAUSE, Model::ACT_NONE },
+    { Model::ACT_STOP, Model::ACT_NONE },
+    /* right NeoKey */
     { Model::ACT_STOP, Model::ACT_NONE },
     { Model::ACT_PLAY_PAUSE, Model::ACT_NONE },
     { Model::ACT_STEP_FWD, Model::ACT_NONE },
@@ -59,7 +61,7 @@ uint32_t dim(uint32_t rgb, uint8_t shift)
 Model::Model()
     : modelListener(0), transportState(TRANSPORT_STOP), direction(1),
       framingPos(0), exposureLevel(500), present(0), started(false),
-      heldKeys(0), holdPending(0), tensionOn(false), lampOn(false), linkAlive(false), lastTelemetry(0)
+      heldKeys(0), holdPending(0), tensionOn(false), lampOn(false), fpsIndex(4), linkAlive(false), lastTelemetry(0)
 {
     lastDialPos[0] = 0;
     lastDialPos[1] = 0;
@@ -266,6 +268,9 @@ void Model::doAction(uint8_t action)
     case ACT_LAMP:
         setLamp(!lampOn);
         return;
+    case ACT_FPS:
+        nextFps();
+        return;
     case ACT_PLAY_PAUSE:
         if (transportState == TRANSPORT_PLAY)
         {
@@ -415,6 +420,27 @@ void Model::setLamp(bool on)
         modelListener->lampChanged(on);
     }
 }
+static const uint8_t FPS_CHOICES[] = LINK_FPS_CHOICES;
+static const uint8_t FPS_CHOICE_COUNT = sizeof(FPS_CHOICES) / sizeof(FPS_CHOICES[0]);
+
+uint8_t Model::fpsSet() const
+{
+    return FPS_CHOICES[fpsIndex];
+}
+
+/* The run speed the operator wants. Each press steps to the next choice and
+ * wraps round; the machine runs PLAY at this speed if it can. */
+void Model::nextFps()
+{
+    fpsIndex = (uint8_t)((fpsIndex + 1) % FPS_CHOICE_COUNT);
+    machine_link.fps_set = FPS_CHOICES[fpsIndex];
+    machine_link.panel_version++;
+    if (modelListener)
+    {
+        modelListener->fpsSetChanged(FPS_CHOICES[fpsIndex]);
+    }
+}
+
 void Model::pushNeoPixels()
 {
     /* Each key glows dimly in its colour, brightly while its function is active. */

@@ -618,7 +618,7 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(GPIOE, TOUCH_RST_Pin|LCD_RESET_Pin|DMA_TRANSFER_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOF, VSYNC_FREQ_Pin|RENDER_TIME_Pin|FRAME_RATE_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOF, VSYNC_FREQ_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOG, LED_RED_Pin|MCU_ACTIVE_Pin, GPIO_PIN_RESET);
@@ -649,7 +649,7 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_Init(BUTTON_USER_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pins : VSYNC_FREQ_Pin RENDER_TIME_Pin FRAME_RATE_Pin */
-  GPIO_InitStruct.Pin = VSYNC_FREQ_Pin|RENDER_TIME_Pin|FRAME_RATE_Pin;
+  GPIO_InitStruct.Pin = VSYNC_FREQ_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;

@@ -22,6 +22,7 @@ public:
     virtual void machineLinkChanged(bool alive) {}
     virtual void tensionChanged(bool on) {}
     virtual void lampChanged(bool on) {}
+    virtual void fpsSetChanged(uint8_t fps) {}
     virtual void transportBlocked(uint8_t reason) {}
     virtual void telemetryUpdated(int32_t frame, uint16_t fpsX100, uint16_t flags, uint8_t machineTransport) {}
 
