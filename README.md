@@ -36,7 +36,7 @@ The table is `KEY_MAP` in `panel/TouchGFX/gui/src/model/Model.cpp`.
 turning the lamp on or tension off stops it. A transport key pressed while
 the film may not move shows why on screen.
 
-**I2C boards:** two Stemma QT chains, one per side.
+**I2C boards:** two Stemma QT chains, one per side. Wiring drawing (bottom view, with the motor board link): [docs/panel-wiring-bottom.png](docs/panel-wiring-bottom.png).
 
 | Chain | Boards | SCL (yellow, "C") | SDA (blue, "D") | 3V3 (red, "Vin") | GND (black) |
 |---|---|---|---|---|---|
