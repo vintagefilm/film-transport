@@ -81,6 +81,7 @@ static void apply_state(panel_motor_t *m, const link_panel_state_t *st)
   m->link_seen = 1u;
   m->link_alive = 1u;
   m->link_age_ms = 0u;
+  m->panel_rx++;
   if (st->transport == LINK_TRANSPORT_STOP) {
     m->link_hold = 0u;
   }
@@ -584,7 +585,7 @@ void panel_motor_tick(panel_motor_t *m, uint8_t button_down, uint8_t alarm_high)
 
 uint8_t panel_motor_encode_telemetry(const panel_motor_t *m, uint8_t *dst, uint8_t dst_cap)
 {
-  uint8_t p[10];
+  uint8_t p[11];
   uint32_t frame_u;
 
   frame_u = (uint32_t)m->frame;
@@ -598,5 +599,6 @@ uint8_t panel_motor_encode_telemetry(const panel_motor_t *m, uint8_t *dst, uint8
   p[7] = (uint8_t)(frame_u >> 24);
   p[8] = (uint8_t)m->fps_x100;
   p[9] = (uint8_t)(m->fps_x100 >> 8);
-  return link_frame_encode(LINK_TELEMETRY, p, 10u, dst, dst_cap);
+  p[10] = m->panel_rx;
+  return link_frame_encode(LINK_TELEMETRY, p, 11u, dst, dst_cap);
 }

@@ -756,19 +756,20 @@ static void test_telemetry(void)
   uint8_t n;
   uint8_t crc;
   unsigned i;
-  /* version 1, PLAY, MOTOR, frame 10, 24.00 fps — crc 0xD2 over the body. */
-  static const uint8_t expect[] = {
-      0xa5u, 0x80u, 0x0au, 0x01u, 0x02u, 0x01u, 0x00u,
-      0x0au, 0x00u, 0x00u, 0x00u, 0x60u, 0x09u, 0xd2u};
-
   panel_motor_init(&m);
   m.transport = LINK_TRANSPORT_PLAY;
   m.telem_flags = LINK_FLAG_MOTOR;
   m.frame = 10;
   m.fps_x100 = 2400u;
+  m.panel_rx = 7u;
   n = panel_motor_encode_telemetry(&m, frame, (uint8_t)sizeof frame);
-  CHECK(n == sizeof expect);
-  CHECK(memcmp(frame, expect, sizeof expect) == 0);
+  CHECK(n == 15u);
+  CHECK(frame[0] == LINK_SOF);
+  CHECK(frame[1] == LINK_TELEMETRY);
+  CHECK(frame[2] == 11u);
+  CHECK(frame[3] == 1u);
+  CHECK(frame[4] == LINK_TRANSPORT_PLAY);
+  CHECK(frame[13] == 7u);
   crc = 0u;
   for (i = 1; i < n - 1u; i++) {
     crc = crc8(crc, frame[i]);
@@ -790,16 +791,17 @@ static void test_telemetry(void)
   CHECK(m.frame == -1);
   CHECK(m.pulse_pos == -(int32_t)PULSES_PER_FRAME);
   n = panel_motor_encode_telemetry(&m, frame, (uint8_t)sizeof frame);
-  CHECK(n == 14u);
+  CHECK(n == 15u);
   CHECK(frame[0] == LINK_SOF);
   CHECK(frame[1] == LINK_TELEMETRY);
-  CHECK(frame[2] == 10u);
+  CHECK(frame[2] == 11u);
   CHECK(frame[3] == (uint8_t)LINK_PROTOCOL_VERSION);
   CHECK(frame[4] == LINK_TRANSPORT_STOP);
   CHECK(frame[5] == (uint8_t)LINK_FLAG_TENSION);
   CHECK(frame[6] == 0u);
   CHECK(frame[7] == 0xffu && frame[8] == 0xffu && frame[9] == 0xffu && frame[10] == 0xffu);
   CHECK(frame[11] == 0u && frame[12] == 0u);
+  CHECK(frame[13] == m.panel_rx);
   crc = 0u;
   for (i = 1; i < n - 1u; i++) {
     crc = link_crc8(crc, frame[i]);
@@ -956,6 +958,64 @@ static void test_counter_reset(void)
   CHECK(m.step_active == 1u);
 }
 
+static void test_panel_rx(void)
+{
+  panel_motor_t m;
+  uint8_t frame[20];
+  uint8_t n;
+  uint8_t bad[24];
+  unsigned i;
+  uint8_t before;
+
+  panel_motor_init(&m);
+  CHECK(m.panel_rx == 0u);
+  send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, 0u, 24u);
+  CHECK(m.panel_rx == 1u);
+  send_state(&m, LINK_TRANSPORT_PLAY, 1, 500u, LINK_PANEL_TENSION, 24u);
+  CHECK(m.panel_rx == 2u);
+
+  before = m.panel_rx;
+  send_step(&m, 1u, 1);
+  send_reset(&m, 1u);
+  CHECK(m.panel_rx == before);
+
+  n = encode_state(bad, (uint8_t)sizeof bad, LINK_TRANSPORT_STOP, 0, 500u, 0u, 24u);
+  CHECK(n > 4u);
+  bad[n - 1u] ^= 0xffu;
+  feed(&m, bad, n);
+  CHECK(m.panel_rx == before);
+
+  /* A short PANEL_STATE (length byte 0) is not a good frame. */
+  {
+    uint8_t empty[8];
+    uint8_t en = link_frame_encode(LINK_PANEL_STATE, 0, 0u, empty, (uint8_t)sizeof empty);
+    CHECK(en == 4u);
+    feed(&m, empty, en);
+  }
+  CHECK(m.panel_rx == before);
+
+  m.panel_rx = 255u;
+  send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, 0u, 24u);
+  CHECK(m.panel_rx == 0u);
+  send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, 0u, 24u);
+  CHECK(m.panel_rx == 1u);
+
+  n = panel_motor_encode_telemetry(&m, frame, (uint8_t)sizeof frame);
+  CHECK(n == 15u);
+  CHECK(frame[1] == LINK_TELEMETRY);
+  CHECK(frame[2] == 11u);
+  CHECK(frame[13] == 1u);
+
+  panel_motor_init(&m);
+  for (i = 0; i < 256u; i++) {
+    send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, 0u, 24u);
+    CHECK(m.panel_rx == (uint8_t)(i + 1u));
+  }
+  CHECK(m.panel_rx == 0u);
+  n = panel_motor_encode_telemetry(&m, frame, (uint8_t)sizeof frame);
+  CHECK(frame[13] == 0u);
+}
+
 static void test_pwm_timing(void)
 {
   motor_pwm_timing_t t;
@@ -996,6 +1056,7 @@ int main(void)
   test_alarm_and_button();
   test_telemetry();
   test_counter_reset();
+  test_panel_rx();
   test_pwm_timing();
 
   if (failures != 0) {

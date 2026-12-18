@@ -121,7 +121,7 @@ rearms `HAL_UART_Receive_IT`, so a noisy plug-in cannot wedge RX.
 | `0x10` PANEL_STATE | panel → motor, every 200 ms and on change | version, transport, framing (−500..+500), exposure (0..1000), flags, fps_set |
 | `0x11` STEP | panel → motor, once per step press | seq, frames (`int8`, ±1..±100). A repeated seq is a duplicate. |
 | `0x12` COUNTER_RESET | panel → motor, when the counter is held for 1 s | seq. The panel sends each reset three times; a repeated seq is ignored. The frame counter becomes 0 at the current position and counting continues from there. |
-| `0x80` TELEMETRY | motor → panel, every 100 ms | version, transport, flags, frame (`int32`), fps × 100 |
+| `0x80` TELEMETRY | motor → panel, every 100 ms | version, transport, flags, frame (`int32`), fps × 100, `panel_rx` (`u8`) |
 
 `PANEL_STATE` flags: bit 0 tension request, bit 1 preview lamp.
 `fps_set` must be 6, 12, 16, 18 or 24; anything else is run as 24.
@@ -169,8 +169,10 @@ Bench rules (`BENCH_SIM_TENSION` is 1; there is no dancer input yet):
    A duplicate `seq` does nothing.
 
 The frame counter is the signed pulse account divided by 250. Telemetry
-`fps_x100` is `(step_hz × 100) / 250` (0 when still). TIM1 is programmed
-to that same `step_hz`, so the shaft follows the account.
+`fps_x100` is `(step_hz × 100) / 250` (0 when still). `panel_rx` is the
+count of good `PANEL_STATE` frames, modulo 256. STEP, COUNTER_RESET, and
+a bad CRC do not advance it. TIM1 is programmed to that same `step_hz`,
+so the shaft follows the account.
 
 ## DIP switches and rpm
 

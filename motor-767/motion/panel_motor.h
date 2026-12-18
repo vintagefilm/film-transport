@@ -46,6 +46,8 @@ typedef struct {
   uint8_t link_seen;
   uint8_t link_alive;
   uint32_t link_age_ms;
+  /* Good PANEL_STATE frames, mod 256. Echoed in TELEMETRY. */
+  uint8_t panel_rx;
   /* Set when the link drops. Cleared only by a later PANEL_STATE whose
    * transport is STOP, so a reconnect cannot resume the old run. */
   uint8_t link_hold;
