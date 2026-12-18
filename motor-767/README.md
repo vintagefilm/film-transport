@@ -33,7 +33,11 @@ What the motor board must send:
 
 | Type | When | Payload |
 |---|---|---|
-| `0x80` TELEMETRY | about 10 times a second | version, transport (what it is actually doing), flags, frame counter (i32), fps x 100 |
+| `0x80` TELEMETRY | about 10 times a second | version, transport (what it is actually doing), flags, frame counter (i32), fps x 100, panel_rx (u8: good PANEL_STATE frames received, mod 256) |
+
+panel_rx lets the panel notice a broken panel->motor wire: while it hears
+telemetry but panel_rx stops changing for 1 s, it shows LINK LOST and latches
+STOP. Send it in every TELEMETRY.
 
 Telemetry flags, shown on the panel as lamps: bit 0 MOTOR (transport motor
 turning), bit 1 PREVIEW (preview lamp on), bit 2 TENSION (film is under

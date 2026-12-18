@@ -71,6 +71,9 @@ typedef struct
   uint32_t ui_ticks;         /* 48  Model::tick() count                         */
   uint8_t  fps_set;          /* 52  run speed chosen on the screen, fps         */
   uint8_t  reset_request;    /* 53  set to 1 to send COUNTER_RESET              */
+  uint8_t  panel_rx;         /* 54  last TELEMETRY panel_rx echo                */
+  uint8_t  echo_seen;        /* 55  1 once a TELEMETRY carried panel_rx         */
+  uint32_t echo_tick;        /* 56  HAL tick when panel_rx last changed         */
 } machine_link_t;
 
 extern volatile machine_link_t machine_link;
