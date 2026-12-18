@@ -28,6 +28,7 @@ const char* const BUTTON_TEXT[Screen1View::BUTTON_COUNT] = { "<<", "<|", "<", ">
 const uint8_t STEP_REV_BUTTON = 1;
 const uint8_t STEP_FWD_BUTTON = 4;
 const uint8_t NO_BUTTON = 0xFF;
+const uint8_t COUNTER_HOLD_TICKS = 60;   /* about one second at 60 frames a second */
 
 /* Machine status lamps: TELEMETRY flag bit i lights lamp i. */
 const char* const LAMP_TEXT[Screen1View::LAMP_COUNT] = { "MOTOR", "PREVIEW", "TENSION", "LIMIT" };
@@ -75,7 +76,7 @@ void setText(touchgfx::Unicode::UnicodeChar* buf, uint16_t size, const char* s)
 
 Screen1View::Screen1View()
     : transport(TRANSPORT_STOP), stoppedFrom(TRANSPORT_STOP), machineTransport(0xFF), lastStep(0), linkAlive(false),
-      flashButton(NO_BUTTON), flashTicks(0), tensionWanted(false), lampWanted(false), blocked(0), machineFlags(0)
+      flashButton(NO_BUTTON), flashTicks(0), counterHold(0), tensionWanted(false), lampWanted(false), blocked(0), machineFlags(0)
 {
 }
 
@@ -227,6 +228,21 @@ void Screen1View::handleClickEvent(const ClickEvent& evt)
     Screen1ViewBase::handleClickEvent(evt);
     if (evt.getType() != ClickEvent::PRESSED)
     {
+        if (counterHold)
+        {
+            /* let go before the second was up: no reset */
+            counterHold = 0;
+            frameText.setColor(rgb(255, 255, 255));
+            frameText.invalidate();
+        }
+        return;
+    }
+    if (frameText.getRect().intersect(evt.getX(), evt.getY()))
+    {
+        /* hold the counter for a second to zero it */
+        counterHold = 1;
+        frameText.setColor(rgb(240, 170, 30));
+        frameText.invalidate();
         return;
     }
     if (tensionBox.getRect().intersect(evt.getX(), evt.getY()))
@@ -256,6 +272,13 @@ void Screen1View::handleClickEvent(const ClickEvent& evt)
 
 void Screen1View::handleTickEvent()
 {
+    if (counterHold && ++counterHold > COUNTER_HOLD_TICKS)
+    {
+        counterHold = 0;
+        frameText.setColor(rgb(255, 255, 255));
+        frameText.invalidate();
+        presenter->buttonPressed(Model::ACT_COUNTER_RESET);
+    }
     if (flashTicks && --flashTicks == 0)
     {
         flashButton = NO_BUTTON;

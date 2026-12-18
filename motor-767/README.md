@@ -27,6 +27,7 @@ What the panel sends:
 |---|---|---|
 | `0x10` PANEL_STATE | every 200 ms and on every change | version, transport, framing (-500..+500), exposure (0..1000 = 0-100 %), flags (bit 0 tension, bit 1 preview lamp), fps_set (run speed chosen on the panel: 6, 12, 16, 18 or 24) |
 | `0x11` STEP | once per step press | seq (counts up; a repeat is a duplicate), frames (+1 / -1) |
+| `0x12` COUNTER_RESET | when the operator holds the counter on the screen for 1 s | seq (sent three times; act on each seq once). Set the frame counter to 0 at the current film position. |
 
 What the motor board must send:
 

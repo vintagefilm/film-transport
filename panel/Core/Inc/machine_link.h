@@ -23,6 +23,7 @@ extern "C" {
 #define ML_SOF                LINK_SOF
 #define ML_PANEL_STATE        LINK_PANEL_STATE
 #define ML_STEP               LINK_STEP
+#define ML_COUNTER_RESET      LINK_COUNTER_RESET
 #define ML_TELEMETRY          LINK_TELEMETRY
 #define ML_PANEL_TENSION      LINK_PANEL_TENSION
 #define ML_PANEL_PREVIEW_LAMP LINK_PANEL_PREVIEW_LAMP
@@ -69,6 +70,7 @@ typedef struct
   uint32_t rx_errors;        /* 44  bad CRC, overrun, noise                     */
   uint32_t ui_ticks;         /* 48  Model::tick() count                         */
   uint8_t  fps_set;          /* 52  run speed chosen on the screen, fps         */
+  uint8_t  reset_request;    /* 53  set to 1 to send COUNTER_RESET              */
 } machine_link_t;
 
 extern volatile machine_link_t machine_link;

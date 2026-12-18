@@ -81,6 +81,7 @@ protected:
     bool linkAlive;
     uint8_t flashButton;    /* a step button lights up for a moment */
     uint8_t flashTicks;
+    uint8_t counterHold;    /* ticks the frame counter has been held down (0 = not) */
 };
 
 #endif // SCREEN1VIEW_HPP

@@ -33,6 +33,7 @@ public:
         ACT_LAMP,         /* preview lamp on / off (screen) */
         ACT_PLAY_REV_PAUSE, /* playing reverse -> pause, otherwise play reverse */
         ACT_FPS,          /* next run speed: 6, 12, 16, 18, 24 fps (screen) */
+        ACT_COUNTER_RESET, /* zero the frame counter here (hold the counter on screen) */
         ACT_COUNT
     };
 
