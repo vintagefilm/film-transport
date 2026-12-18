@@ -8,7 +8,7 @@ Screen1Presenter::Screen1Presenter(Screen1View& v)
 
 void Screen1Presenter::activate()
 {
-    view.showTransport(model->transport(), 0);
+    view.showTransport(model->transport(), 0, model->stoppedFrom());
     view.showControls(model->framing(), model->exposure());
     view.showInputs(model->inputsPresent());
     view.showMachineLink(model->machineAlive());
@@ -23,7 +23,7 @@ void Screen1Presenter::deactivate()
 
 void Screen1Presenter::transportChanged(uint8_t transport, int8_t step)
 {
-    view.showTransport(transport, step);
+    view.showTransport(transport, step, model->stoppedFrom());
 }
 
 void Screen1Presenter::controlsChanged(int16_t framing, uint16_t exposure)

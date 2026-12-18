@@ -21,12 +21,12 @@ uint8_t bigCanvasBuffer[12000];
 
 /* Touch buttons, left to right. */
 const uint8_t BUTTON_ACTION[Screen1View::BUTTON_COUNT] = {
-    Model::ACT_FAST_REV, Model::ACT_STEP_REV, Model::ACT_PLAY_REV_PAUSE, Model::ACT_STOP,
+    Model::ACT_FAST_REV, Model::ACT_STEP_REV, Model::ACT_PLAY_REV_PAUSE,
     Model::ACT_PLAY_PAUSE, Model::ACT_STEP_FWD, Model::ACT_FAST_FWD
 };
-const char* const BUTTON_TEXT[Screen1View::BUTTON_COUNT] = { "<<", "<|", "<", "STOP", ">", "|>", ">>" };
+const char* const BUTTON_TEXT[Screen1View::BUTTON_COUNT] = { "<<", "<|", "<", ">", "|>", ">>" };
 const uint8_t STEP_REV_BUTTON = 1;
-const uint8_t STEP_FWD_BUTTON = 5;
+const uint8_t STEP_FWD_BUTTON = 4;
 const uint8_t NO_BUTTON = 0xFF;
 
 /* Machine status lamps: TELEMETRY flag bit i lights lamp i. */
@@ -66,21 +66,6 @@ const char* stateName(uint8_t t)
     }
 }
 
-/* Which button shows the current transport state. */
-uint8_t activeButton(uint8_t t)
-{
-    switch (t)
-    {
-    case TRANSPORT_FAST_REV: return 0;
-    case TRANSPORT_PLAY_REV: return 2;
-    case TRANSPORT_STOP:     return 3;
-    case TRANSPORT_PLAY:
-    case TRANSPORT_PAUSE:    return 4;
-    case TRANSPORT_FAST_FWD: return 6;
-    default:                 return NO_BUTTON;
-    }
-}
-
 void setText(touchgfx::Unicode::UnicodeChar* buf, uint16_t size, const char* s)
 {
     touchgfx::Unicode::strncpy(buf, s, size);
@@ -89,7 +74,7 @@ void setText(touchgfx::Unicode::UnicodeChar* buf, uint16_t size, const char* s)
 }
 
 Screen1View::Screen1View()
-    : transport(TRANSPORT_STOP), machineTransport(0xFF), lastStep(0), linkAlive(false),
+    : transport(TRANSPORT_STOP), stoppedFrom(TRANSPORT_STOP), machineTransport(0xFF), lastStep(0), linkAlive(false),
       flashButton(NO_BUTTON), flashTicks(0), tensionWanted(false), lampWanted(false), blocked(0), machineFlags(0)
 {
 }
@@ -105,23 +90,26 @@ void Screen1View::setupScreen()
     buttons[3] = &button3;
     buttons[4] = &button4;
     buttons[5] = &button5;
-    buttons[6] = &button6;
     buttonLabels[0] = &buttonLabel0;
     buttonLabels[1] = &buttonLabel1;
     buttonLabels[2] = &buttonLabel2;
     buttonLabels[3] = &buttonLabel3;
     buttonLabels[4] = &buttonLabel4;
     buttonLabels[5] = &buttonLabel5;
-    buttonLabels[6] = &buttonLabel6;
     buttonBuffers[0] = buttonLabel0Buffer;
     buttonBuffers[1] = buttonLabel1Buffer;
     buttonBuffers[2] = buttonLabel2Buffer;
     buttonBuffers[3] = buttonLabel3Buffer;
     buttonBuffers[4] = buttonLabel4Buffer;
     buttonBuffers[5] = buttonLabel5Buffer;
-    buttonBuffers[6] = buttonLabel6Buffer;
+    /* six transport buttons across the bottom; the designer's seventh is not used */
+    button6.setVisible(false);
+    buttonLabel6.setVisible(false);
     for (uint8_t i = 0; i < BUTTON_COUNT; i++)
     {
+        int16_t x = (int16_t)(6 + i * 79);
+        buttons[i]->setPosition(x, 266, 73, 50);
+        buttonLabels[i]->setPosition(x, 278, 73, 26);
         setText(buttonBuffers[i], BUTTONLABEL0_SIZE, BUTTON_TEXT[i]);
     }
 
@@ -285,20 +273,16 @@ void Screen1View::showFpsSet(uint8_t fps)
     fpsNumber.invalidate();
 }
 
-void Screen1View::showTransport(uint8_t t, int8_t step)
+void Screen1View::showTransport(uint8_t t, int8_t step, uint8_t stopped)
 {
     transport = t;
+    stoppedFrom = stopped;
     lastStep = step;
     if (step)
     {
         flashButton = step > 0 ? STEP_FWD_BUTTON : STEP_REV_BUTTON;
         flashTicks = 12;   /* about 0.2 s */
     }
-    /* the PLAY button turns into PAUSE while the film moves */
-    setText(buttonBuffers[4], BUTTONLABEL4_SIZE, t == TRANSPORT_PLAY ? "||" : ">");
-    buttonLabels[4]->invalidate();
-    setText(buttonBuffers[2], BUTTONLABEL2_SIZE, t == TRANSPORT_PLAY_REV ? "||" : "<");
-    buttonLabels[2]->invalidate();
     blocked = 0;
     paintButtons();
     showState();
@@ -306,20 +290,30 @@ void Screen1View::showTransport(uint8_t t, int8_t step)
 
 void Screen1View::paintButtons()
 {
-    uint8_t active = activeButton(transport);
+    /* white at rest, green while running, red once stopped; steps flash green */
     for (uint8_t i = 0; i < BUTTON_COUNT; i++)
     {
-        touchgfx::colortype c = rgb(40, 48, 66);
-        if (i == active)
-        {
-            c = stateColor(transport);
-        }
+        uint8_t look = Model::lookFor(BUTTON_ACTION[i], transport, stoppedFrom);
         if (i == flashButton)
         {
-            c = rgb(200, 200, 220);
+            look = Model::LOOK_RUN;
+        }
+        touchgfx::colortype c = rgb(235, 235, 235);
+        touchgfx::colortype tc = rgb(20, 24, 32);
+        if (look == Model::LOOK_RUN)
+        {
+            c = rgb(40, 190, 80);
+            tc = rgb(255, 255, 255);
+        }
+        else if (look == Model::LOOK_STOPPED)
+        {
+            c = rgb(220, 50, 50);
+            tc = rgb(255, 255, 255);
         }
         buttons[i]->setColor(c);
         buttons[i]->invalidate();
+        buttonLabels[i]->setColor(tc);
+        buttonLabels[i]->invalidate();
     }
 }
 

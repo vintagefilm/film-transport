@@ -10,7 +10,7 @@
 class Screen1View : public Screen1ViewBase
 {
 public:
-    static const uint8_t BUTTON_COUNT = 7;
+    static const uint8_t BUTTON_COUNT = 6;
     static const uint8_t LAMP_COUNT = 4;
 
     Screen1View();
@@ -20,7 +20,7 @@ public:
     virtual void handleClickEvent(const ClickEvent& evt);
     virtual void handleTickEvent();
 
-    void showTransport(uint8_t transport, int8_t step);
+    void showTransport(uint8_t transport, int8_t step, uint8_t stoppedFrom);
     void showControls(int16_t framing, uint16_t exposure);
     void showInputs(uint8_t present);
     void showMachineLink(bool alive);
@@ -75,6 +75,7 @@ protected:
     touchgfx::Unicode::UnicodeChar* buttonBuffers[BUTTON_COUNT];
 
     uint8_t transport;
+    uint8_t stoppedFrom;
     uint8_t machineTransport;
     int8_t lastStep;
     bool linkAlive;

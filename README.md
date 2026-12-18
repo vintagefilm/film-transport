@@ -18,16 +18,17 @@ setup for this kit (FreeRTOS, DMA2D).
 **Screen:** FPS SET button (top left; each touch steps 6, 12, 16, 18, 24 fps, the run speed sent to the motor board); frame counter, fps and timecode from the motor board; the
 transport state; TENSION and preview LAMP buttons above the framing and
 exposure dials; four status lamps reported by the motor board (MOTOR,
-PREVIEW, TENSION, LIMIT); seven touch buttons for the transport.
+PREVIEW, TENSION, LIMIT); six touch buttons for the transport.
 
-**Keys** (two Adafruit NeoKey 1x4, left to right):
+**Keys** (two Adafruit NeoKey 1x4 side by side, read as one row left to right):
 
-| Board | 1 | 2 | 3 | 4 |
-|---|---|---|---|---|
-| Left chain (reverse; board mounted upside down, so its key 4 is on the left) | STOP | play reverse / pause | step back | fast reverse |
-| Right chain (forward) | STOP | play / pause | step forward | fast forward |
+| spare | fast reverse | step back | reverse play/stop | play/stop | step forward | fast forward | spare |
+|---|---|---|---|---|---|---|---|
 
-The table is `KEY_MAP` in `panel/TouchGFX/gui/src/model/Model.cpp`.
+Pressing the key of what is running stops it; there is no separate STOP.
+Key lights and the six screen buttons: white at rest, green while running,
+red after being stopped; the step keys flash green; spare keys stay dark.
+The table is `KEY_MAP`, written in that physical order (a board mounted the other way round is flipped with `BOARD_REVERSED`), in `panel/TouchGFX/gui/src/model/Model.cpp`.
 
 **Dials:** dial A sets framing (-500..+500, push to centre), dial B exposure
 (0-100 %, push for 50 %).
@@ -58,7 +59,15 @@ pin 6) to the motor board's RX, panel RX = PC11 (CN8 pin 8) from its TX, GND
 USB serial port, and `panel/pc/machine-sim.ps1` answers in the motor board's
 place (frame counter, tension, lamp, the same rules):
 
+**Double-click `panel\pc\Start-Machine-Simulator.bat`** to start it; close the
+window to stop it. It finds the panel by itself, even with a second Nucleo
+(the motor board) plugged in, and waits if the panel is not running yet. From a
+prompt it is:
+
     powershell -ExecutionPolicy Bypass -File panel\pc\machine-sim.ps1   # Ctrl+C stops it
+
+The panel's frame counter only moves while the simulator (or later the motor
+board) is answering; the panel itself does not count frames.
 
 **Build and flash:** `panel/flash.ps1` builds with the TouchGFX CLI and
 flashes internal flash plus the board's W25Q64 (fonts live there) with
