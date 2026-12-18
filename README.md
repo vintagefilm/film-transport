@@ -30,6 +30,10 @@ Key lights and the six screen buttons: white at rest, green while running,
 red after being stopped; the step keys flash green; spare keys stay dark.
 The table is `KEY_MAP`, written in that physical order (a board mounted the other way round is flipped with `BOARD_REVERSED`), in `panel/TouchGFX/gui/src/model/Model.cpp`.
 
+**Counter reset:** hold the frame counter on the screen for a second (it turns
+amber) to zero it at the current film position. The panel sends COUNTER_RESET;
+the motor board keeps the count, so it does the zeroing.
+
 **Dials:** dial A sets framing (-500..+500, push to centre), dial B exposure
 (0-100 %, push for 50 %).
 

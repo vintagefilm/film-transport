@@ -191,6 +191,8 @@ static void link_task(void *arg)
   uint32_t sent_version = 0xFFFFFFFFu;
   uint32_t last_state = 0;
   uint8_t step_seq = 0;
+  uint8_t reset_seq = 0;
+  uint8_t reset_repeats = 0;
   (void)arg;
 
   for (;;)
@@ -212,6 +214,18 @@ static void link_task(void *arg)
     {
       uint8_t p[2] = { ++step_seq, (uint8_t)steps };
       send_frame(ML_STEP, p, sizeof p);
+    }
+
+    if (machine_link.reset_request)
+    {
+      machine_link.reset_request = 0;
+      reset_seq++;
+      reset_repeats = 3;
+    }
+    if (reset_repeats)
+    {
+      reset_repeats--;
+      send_frame(ML_COUNTER_RESET, &reset_seq, 1);
     }
 
     osDelay(10);

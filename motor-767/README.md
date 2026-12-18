@@ -120,6 +120,7 @@ rearms `HAL_UART_Receive_IT`, so a noisy plug-in cannot wedge RX.
 |---|---|---|
 | `0x10` PANEL_STATE | panel → motor, every 200 ms and on change | version, transport, framing (−500..+500), exposure (0..1000), flags, fps_set |
 | `0x11` STEP | panel → motor, once per step press | seq, frames (`int8`, ±1..±100). A repeated seq is a duplicate. |
+| `0x12` COUNTER_RESET | panel → motor, when the counter is held for 1 s | seq. The panel sends each reset three times; a repeated seq is ignored. The frame counter becomes 0 at the current position and counting continues from there. |
 | `0x80` TELEMETRY | motor → panel, every 100 ms | version, transport, flags, frame (`int32`), fps × 100 |
 
 `PANEL_STATE` flags: bit 0 tension request, bit 1 preview lamp.

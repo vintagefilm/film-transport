@@ -122,6 +122,19 @@ static void apply_step(panel_motor_t *m, uint8_t seq, int8_t frames)
   m->step_pending_pulses = (uint32_t)mag * PULSES_PER_FRAME;
 }
 
+static void apply_reset(panel_motor_t *m, uint8_t seq)
+{
+  if (m->have_reset_seq && seq == m->last_reset_seq) {
+    return;
+  }
+  m->have_reset_seq = 1u;
+  m->last_reset_seq = seq;
+  /* The current film position becomes frame 0. Motion is unchanged. */
+  m->pulse_pos = 0;
+  m->pulse_acc = 0u;
+  m->frame = 0;
+}
+
 void panel_motor_rx_byte(panel_motor_t *m, uint8_t byte)
 {
   link_frame_t frame;
@@ -139,6 +152,11 @@ void panel_motor_rx_byte(panel_motor_t *m, uint8_t byte)
     int8_t frames;
     if (link_decode_step(&frame, &seq, &frames) == 0) {
       apply_step(m, seq, frames);
+    }
+  } else if (frame.type == LINK_COUNTER_RESET) {
+    uint8_t seq;
+    if (link_decode_counter_reset(&frame, &seq) == 0) {
+      apply_reset(m, seq);
     }
   }
 }

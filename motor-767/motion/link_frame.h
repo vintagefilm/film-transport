@@ -53,4 +53,7 @@ int link_decode_panel_state(const link_frame_t *f, link_panel_state_t *out);
 /* 0 on success. frames is the raw int8 (the controller checks ±1..±100). */
 int link_decode_step(const link_frame_t *f, uint8_t *seq, int8_t *frames);
 
+/* 0 on success. seq is the raw byte; a repeat of the last seq is one reset. */
+int link_decode_counter_reset(const link_frame_t *f, uint8_t *seq);
+
 #endif /* LINK_FRAME_H */

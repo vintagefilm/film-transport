@@ -785,6 +785,65 @@ static void test_telemetry(void)
   CHECK(m.framing == 40);
 }
 
+static void send_reset(panel_motor_t *m, uint8_t seq)
+{
+  uint8_t payload[1];
+  uint8_t frame[8];
+  uint8_t n;
+  payload[0] = seq;
+  n = link_frame_encode(LINK_COUNTER_RESET, payload, 1u, frame, (uint8_t)sizeof frame);
+  CHECK(n == 5u);
+  feed(m, frame, n);
+}
+
+static void test_counter_reset(void)
+{
+  panel_motor_t m;
+  unsigned i;
+
+  panel_motor_init(&m);
+  make_taut(&m);
+  send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+  send_step(&m, 1u, -1);
+  for (i = 0; i < 20000u; i++) {
+    if ((i % 200u) == 0u) {
+      send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+    }
+    panel_motor_tick(&m, 0u, 0u);
+    if (i > 2u && stopped_idle(&m)) {
+      break;
+    }
+  }
+  CHECK(m.frame == -1);
+  CHECK(m.pulse_pos == -(int32_t)PULSES_PER_FRAME);
+
+  /* The panel sends the same seq three times. One reset, then motion continues. */
+  send_reset(&m, 1u);
+  send_reset(&m, 1u);
+  send_reset(&m, 1u);
+  CHECK(m.frame == 0);
+  CHECK(m.pulse_pos == 0);
+  CHECK(m.phase == MOTOR_PHASE_STOPPED);
+  CHECK(m.step_hz == 0u);
+
+  send_step(&m, 2u, 1);
+  for (i = 0; i < 20000u; i++) {
+    if ((i % 200u) == 0u) {
+      send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+    }
+    panel_motor_tick(&m, 0u, 0u);
+    if (i > 2u && stopped_idle(&m)) {
+      break;
+    }
+  }
+  CHECK(m.frame == 1);
+  send_reset(&m, 1u);
+  CHECK(m.frame == 1);
+  send_reset(&m, 2u);
+  CHECK(m.frame == 0);
+  CHECK(m.pulse_pos == 0);
+}
+
 static void test_pwm_timing(void)
 {
   motor_pwm_timing_t t;
@@ -824,6 +883,7 @@ int main(void)
   test_tension_preview_and_link_loss();
   test_alarm_and_button();
   test_telemetry();
+  test_counter_reset();
   test_pwm_timing();
 
   if (failures != 0) {

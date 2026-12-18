@@ -325,6 +325,9 @@ void Model::doAction(uint8_t action)
     case ACT_FPS:
         nextFps();
         return;
+    case ACT_COUNTER_RESET:
+        machine_link.reset_request = 1;   /* the motor board keeps the count */
+        return;
     /* pressing the key of what is running stops it (always allowed) */
     case ACT_PLAY_PAUSE:
     case ACT_PLAY_FWD:

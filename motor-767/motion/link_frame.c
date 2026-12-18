@@ -153,3 +153,12 @@ int link_decode_step(const link_frame_t *f, uint8_t *seq, int8_t *frames)
   *frames = (int8_t)f->payload[1];
   return 0;
 }
+
+int link_decode_counter_reset(const link_frame_t *f, uint8_t *seq)
+{
+  if (f == 0 || seq == 0 || f->type != LINK_COUNTER_RESET || f->len < 1u) {
+    return -1;
+  }
+  *seq = f->payload[0];
+  return 0;
+}

@@ -31,6 +31,12 @@
  *        u8 seq | i8 frames (+1 forward, -1 back)
  *        seq counts up by one per STEP frame; a repeat of the last seq is a duplicate.
  *
+ *   0x12 COUNTER_RESET  sent when the operator zeroes the frame counter
+ *        u8 seq    counts up per reset; the panel sends each reset three times
+ *                  (about 10 ms apart), so act on a seq only once.
+ *        The motor board sets its frame counter to 0 at the current film
+ *        position and carries on counting from there.
+ *
  * Motor board -> panel
  *   0x80 TELEMETRY    about 10 times a second
  *        u8 version | u8 transport | u16 flags | i32 frame | u16 fps x100
@@ -68,6 +74,7 @@
 /* frame types */
 #define LINK_PANEL_STATE      0x10
 #define LINK_STEP             0x11
+#define LINK_COUNTER_RESET    0x12
 #define LINK_TELEMETRY        0x80
 
 /* PANEL_STATE flags */

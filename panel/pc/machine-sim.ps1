@@ -58,7 +58,7 @@ $sp.ReadTimeout = 50
 $sp.Open()
 Write-Host "Machine simulator on $Port at $Fps fps. Ctrl-C to stop."
 
-$transport = 0; $tensionWanted = $false; $tensionAt = 0.0; $tensioned = $false; $lampOn = $false; $framing = 0; $exposure = 500; $frame = 0.0; $panelSeen = $false; $runFps = $Fps; $rate = 0.0
+$transport = 0; $tensionWanted = $false; $tensionAt = 0.0; $tensioned = $false; $lampOn = $false; $framing = 0; $exposure = 500; $frame = 0.0; $panelSeen = $false; $runFps = $Fps; $rate = 0.0; $lastResetSeq = -1
 $buf = New-Object System.Collections.Generic.List[byte]
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $lastTick = 0.0; $lastSend = 0.0; $lastStepSeq = -1
@@ -88,6 +88,11 @@ try {
         if (-not $panelSeen -or $t -ne $transport -or $fr -ne $framing -or $ex -ne $exposure) {
           $transport = $t; $framing = $fr; $exposure = $ex; $panelSeen = $true
           Write-Host ('{0:HH:mm:ss}  panel: {1,-8} framing {2,4}  exposure {3,5:N1} %' -f (Get-Date), $names[$t], $fr, ($ex / 10))
+        }
+      } elseif ($type -eq 0x12 -and $len -ge 1) {
+        if ($p[0] -ne $lastResetSeq) {
+          $lastResetSeq = $p[0]; $frame = 0.0
+          Write-Host ('{0:HH:mm:ss}  panel: COUNTER RESET -> frame 0' -f (Get-Date))
         }
       } elseif ($type -eq 0x11 -and $len -ge 2) {
         if ($p[0] -ne $lastStepSeq) {

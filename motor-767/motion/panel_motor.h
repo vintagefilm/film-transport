@@ -58,9 +58,11 @@ typedef struct {
   uint8_t tension_taut;
   uint32_t tension_ms;
 
-  /* STEP. A repeat of last_step_seq is dropped. */
+  /* STEP and COUNTER_RESET. A repeat of the last seq is dropped. */
   uint8_t have_step_seq;
   uint8_t last_step_seq;
+  uint8_t have_reset_seq;
+  uint8_t last_reset_seq;
   uint8_t step_pending;
   uint8_t step_pending_dir;
   uint32_t step_pending_pulses;
