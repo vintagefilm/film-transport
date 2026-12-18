@@ -139,6 +139,10 @@ void Screen1View::setupScreen()
      * fps and timecode line under it. The run speed button takes the left. */
     frameText.setPosition(150, 28, 322, 68);
     infoText.setPosition(150, 96, 322, 26);
+    statusText.setPosition(180, 4, 268, 26);
+    linkLight.setPosition(454, 8, 18, 18);
+    linkLight.setColor(rgb(220, 50, 50));
+    add(linkLight);
     fpsBox.setPosition(8, 32, 130, 86);
     fpsBox.setColor(rgb(40, 48, 66));
     add(fpsBox);
@@ -415,9 +419,27 @@ void Screen1View::showMachineLink(bool alive)
     linkAlive = alive;
     paintTension();
     paintLamp();
-    setText(statusTextBuffer, STATUSTEXT_SIZE, alive ? "MACHINE OK" : "NO MACHINE");
-    statusText.setColor(alive ? rgb(80, 220, 120) : rgb(255, 200, 0));
+    /* link light: which machine the panel is hearing */
+    touchgfx::colortype c;
+    if (!alive)
+    {
+        setText(statusTextBuffer, STATUSTEXT_SIZE, machine_link.rx_frames ? "LINK LOST" : "NO MACHINE");
+        c = rgb(220, 50, 50);
+    }
+    else if (machine_link.source == 1)
+    {
+        setText(statusTextBuffer, STATUSTEXT_SIZE, "767 LINK OK");
+        c = rgb(60, 200, 100);
+    }
+    else
+    {
+        setText(statusTextBuffer, STATUSTEXT_SIZE, "PC SIMULATOR");
+        c = rgb(240, 170, 30);
+    }
+    statusText.setColor(c);
     statusText.invalidate();
+    linkLight.setColor(c);
+    linkLight.invalidate();
     if (!alive)
     {
         setText(infoTextBuffer, INFOTEXT_SIZE, "WAITING FOR THE MACHINE");

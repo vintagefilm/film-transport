@@ -51,7 +51,11 @@ film, so it must enforce them too:
 1. The film moves only while tension is on and the preview lamp is off.
    Ignore play, fast wind and STEP otherwise.
 2. When tension goes off, or the preview lamp goes on, stop the transport.
-3. If no PANEL_STATE arrives for 1 s (`LINK_LOSS_MS`), stop the transport.
+3. If no PANEL_STATE arrives for 1 s (`LINK_LOSS_MS`), stop the transport,
+   and stay stopped (latched): when PANEL_STATE comes back, do not resume the
+   old transport. Move again only after the transport field has been STOP
+   at least once since the link returned (the panel sends STOP after a link
+   loss, and the operator then presses play again).
 4. Run PLAY (forward and reverse) at fps_set, or as close below it as the
    film allows, and report the real speed in TELEMETRY fps. fps_set is also
    the speed to write into the video output metadata (to be designed).

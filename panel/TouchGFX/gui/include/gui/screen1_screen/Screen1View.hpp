@@ -58,6 +58,7 @@ protected:
     touchgfx::TextAreaWithOneWildcard tensionText;
     touchgfx::Unicode::UnicodeChar tensionBuffer[16];
     /* run speed button, left of the frame counter: touch steps 6/12/16/18/24 */
+    touchgfx::Box linkLight;   /* top right: green 767, amber PC stand-in, red lost */
     touchgfx::Box fpsBox;
     touchgfx::TextAreaWithOneWildcard fpsNumber;
     touchgfx::Unicode::UnicodeChar fpsNumberBuffer[4];
