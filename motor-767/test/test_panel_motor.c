@@ -799,7 +799,31 @@ static void send_reset(panel_motor_t *m, uint8_t seq)
 static void test_counter_reset(void)
 {
   panel_motor_t m;
+  link_frame_t decoded;
+  uint8_t seq;
+  uint8_t short_body[2];
+  uint8_t short_frame[8];
+  uint8_t n;
   unsigned i;
+  uint32_t hz_at_reset;
+  uint32_t step_left_at_reset;
+  motor_phase_t phase_at_reset;
+  int32_t frame_after;
+
+  memset(&decoded, 0, sizeof decoded);
+  decoded.type = LINK_COUNTER_RESET;
+  decoded.len = 0u;
+  CHECK(link_decode_counter_reset(&decoded, &seq) != 0);
+  CHECK(link_decode_counter_reset(0, &seq) != 0);
+  decoded.type = LINK_STEP;
+  decoded.len = 1u;
+  decoded.payload[0] = 4u;
+  CHECK(link_decode_counter_reset(&decoded, &seq) != 0);
+  decoded.type = LINK_COUNTER_RESET;
+  decoded.len = 1u;
+  decoded.payload[0] = 4u;
+  CHECK(link_decode_counter_reset(&decoded, &seq) == 0);
+  CHECK(seq == 4u);
 
   panel_motor_init(&m);
   make_taut(&m);
@@ -816,32 +840,96 @@ static void test_counter_reset(void)
   }
   CHECK(m.frame == -1);
   CHECK(m.pulse_pos == -(int32_t)PULSES_PER_FRAME);
-
-  /* The panel sends the same seq three times. One reset, then motion continues. */
-  send_reset(&m, 1u);
-  send_reset(&m, 1u);
-  send_reset(&m, 1u);
-  CHECK(m.frame == 0);
-  CHECK(m.pulse_pos == 0);
   CHECK(m.phase == MOTOR_PHASE_STOPPED);
   CHECK(m.step_hz == 0u);
 
-  send_step(&m, 2u, 1);
-  for (i = 0; i < 20000u; i++) {
+  /* A zero-length payload and a bad CRC must not clear the counter. */
+  short_body[0] = LINK_COUNTER_RESET;
+  short_body[1] = 0u;
+  n = link_frame_encode(LINK_COUNTER_RESET, 0, 0u, short_frame, (uint8_t)sizeof short_frame);
+  CHECK(n == 4u);
+  feed(&m, short_frame, n);
+  CHECK(m.frame == -1);
+  CHECK(m.pulse_pos == -(int32_t)PULSES_PER_FRAME);
+  send_reset(&m, 1u);
+  CHECK(m.frame == 0);
+  CHECK(m.pulse_pos == 0);
+  {
+    uint8_t bad[8];
+    uint8_t bn = link_frame_encode(LINK_COUNTER_RESET, short_body, 1u, bad, (uint8_t)sizeof bad);
+    CHECK(bn == 5u);
+    bad[bn - 1u] ^= 0xffu;
+    feed(&m, bad, bn);
+  }
+  CHECK(m.frame == 0);
+  CHECK(m.pulse_pos == 0);
+
+  /* PLAY keeps running. The first copy of a seq zeroes the count; the
+   * repeats, after more frames have accumulated, do not. */
+  for (i = 0; i < 2500u && m.frame < 2; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.frame >= 2);
+  CHECK(m.step_hz > 0u);
+  CHECK(m.pulses_enabled == 1u);
+  hz_at_reset = m.step_hz;
+  phase_at_reset = m.phase;
+  step_left_at_reset = m.step_left;
+  send_reset(&m, 7u);
+  CHECK(m.frame == 0);
+  CHECK(m.pulse_pos == 0);
+  CHECK(m.step_hz == hz_at_reset);
+  CHECK(m.phase == phase_at_reset);
+  CHECK(m.step_left == step_left_at_reset);
+  CHECK(m.pulses_enabled == 1u);
+
+  for (i = 0; i < 2500u && m.frame < 1; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.frame >= 1);
+  CHECK(m.step_hz > 0u);
+  frame_after = m.frame;
+  send_reset(&m, 7u);
+  send_reset(&m, 7u);
+  CHECK(m.frame == frame_after);
+  CHECK(m.pulse_pos != 0);
+  CHECK(m.step_hz > 0u);
+  CHECK(m.phase == MOTOR_PHASE_MOVING);
+
+  /* A new seq zeroes again, still without stopping. */
+  hz_at_reset = m.step_hz;
+  send_reset(&m, 8u);
+  CHECK(m.frame == 0);
+  CHECK(m.pulse_pos == 0);
+  CHECK(m.step_hz == hz_at_reset);
+  CHECK(m.pulses_enabled == 1u);
+
+  /* A STEP already in progress keeps its remaining pulses. */
+  send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+  for (i = 0; i < 8000u && !(m.phase == MOTOR_PHASE_STOPPED && m.step_hz == 0u); i++) {
     if ((i % 200u) == 0u) {
       send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
     }
     panel_motor_tick(&m, 0u, 0u);
-    if (i > 2u && stopped_idle(&m)) {
-      break;
-    }
   }
-  CHECK(m.frame == 1);
-  send_reset(&m, 1u);
-  CHECK(m.frame == 1);
-  send_reset(&m, 2u);
+  send_step(&m, 3u, 10);
+  for (i = 0; i < 20000u && !(m.step_active && m.step_hz > 0u && m.pulse_pos != 0); i++) {
+    if ((i % 200u) == 0u) {
+      send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+    }
+    panel_motor_tick(&m, 0u, 0u);
+  }
+  CHECK(m.step_active == 1u);
+  CHECK(m.step_hz > 0u);
+  CHECK(m.step_left > 0u);
+  step_left_at_reset = m.step_left;
+  hz_at_reset = m.step_hz;
+  send_reset(&m, 9u);
   CHECK(m.frame == 0);
   CHECK(m.pulse_pos == 0);
+  CHECK(m.step_left == step_left_at_reset);
+  CHECK(m.step_hz == hz_at_reset);
+  CHECK(m.step_active == 1u);
 }
 
 static void test_pwm_timing(void)
