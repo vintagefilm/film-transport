@@ -58,7 +58,7 @@ $sp.ReadTimeout = 50
 $sp.Open()
 Write-Host "Machine simulator on $Port at $Fps fps. Ctrl-C to stop."
 
-$transport = 0; $tensionWanted = $false; $tensionAt = 0.0; $tensioned = $false; $lampOn = $false; $framing = 0; $exposure = 500; $frame = 0.0; $panelSeen = $false; $runFps = $Fps; $rate = 0.0; $lastResetSeq = -1
+$transport = 0; $tensionWanted = $false; $tensionAt = 0.0; $tensioned = $false; $lampOn = $false; $framing = 0; $exposure = 500; $frame = 0.0; $panelSeen = $false; $runFps = $Fps; $rate = 0.0; $lastResetSeq = -1; $panelRx = 0
 $buf = New-Object System.Collections.Generic.List[byte]
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $lastTick = 0.0; $lastSend = 0.0; $lastStepSeq = -1
@@ -79,6 +79,7 @@ try {
       $buf.RemoveRange(0, $len + 4)
 
       if ($type -eq 0x10 -and $len -ge 6) {
+        $panelRx = ($panelRx + 1) % 256
         $t = $p[1]; $fr = [BitConverter]::ToInt16($p, 2); $ex = [BitConverter]::ToUInt16($p, 4)
         $tw = ($len -ge 7) -and (($p[6] -band 1) -ne 0)
         $lw = ($len -ge 7) -and (($p[6] -band 2) -ne 0)
@@ -130,6 +131,7 @@ try {
       $pl.AddRange([BitConverter]::GetBytes([uint16]$flags))
       $pl.AddRange([BitConverter]::GetBytes([int32][math]::Floor($frame)))
       $pl.AddRange([BitConverter]::GetBytes([uint16]$fpsX100))
+      $pl.Add([byte]$panelRx)   # PANEL_STATE frames heard: proves we still hear the panel
       $body = [byte[]](@(0x80, $pl.Count) + $pl.ToArray())
       $f = [byte[]](@(0xA5) + $body + @(Get-Crc8 $body))
       $sp.Write($f, 0, $f.Length)

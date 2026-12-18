@@ -272,6 +272,10 @@ void Model::readDials()
 void Model::readMachine(uint32_t now)
 {
     bool alive = machine_link.rx_frames != 0 && (now - machine_link.last_rx_tick) < LINK_TIMEOUT_MS;
+    if (alive && machine_link.echo_seen && (now - machine_link.echo_tick) >= LINK_TIMEOUT_MS)
+    {
+        alive = false;   /* we hear the machine, but it has stopped hearing us */
+    }
     uint32_t count = machine_link.telemetry_count;
     bool first = machine_link.ui_ticks == 1;
     static uint8_t lastSource = 0;

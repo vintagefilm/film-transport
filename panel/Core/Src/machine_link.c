@@ -69,6 +69,16 @@ static void handle_frame(uint8_t port, uint8_t type, const uint8_t *p, uint8_t l
     machine_link.frame = get_i32(p + 4);
     machine_link.fps_x100 = get_u16(p + 8);
     machine_link.telemetry_count++;
+    if (len >= 11)
+    {
+      /* the machine echoes how many PANEL_STATE frames it has heard */
+      if (!machine_link.echo_seen || p[10] != machine_link.panel_rx)
+      {
+        machine_link.echo_tick = now;
+      }
+      machine_link.panel_rx = p[10];
+      machine_link.echo_seen = 1;
+    }
   }
   /* other types: ignored, so the machine can add messages later */
   (void)get_i16;

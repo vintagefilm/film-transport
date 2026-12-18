@@ -170,9 +170,12 @@ Bench rules (`BENCH_SIM_TENSION` is 1; there is no dancer input yet):
 
 The frame counter is the signed pulse account divided by 250. Telemetry
 `fps_x100` is `(step_hz × 100) / 250` (0 when still). `panel_rx` is the
-count of good `PANEL_STATE` frames, modulo 256. STEP, COUNTER_RESET, and
-a bad CRC do not advance it. TIM1 is programmed to that same `step_hz`,
-so the shaft follows the account.
+count of good `PANEL_STATE` frames, modulo 256, and it is in every
+telemetry frame. STEP, COUNTER_RESET, and a bad CRC do not advance it.
+While the panel still hears telemetry but `panel_rx` stops changing for
+1 s, it treats the panel-to-motor wire as broken, shows LINK LOST, and
+latches STOP. TIM1 is programmed to that same `step_hz`, so the shaft
+follows the account.
 
 ## DIP switches and rpm
 

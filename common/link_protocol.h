@@ -39,11 +39,16 @@
  *
  * Motor board -> panel
  *   0x80 TELEMETRY    about 10 times a second
- *        u8 version | u8 transport | u16 flags | i32 frame | u16 fps x100
+ *        u8 version | u8 transport | u16 flags | i32 frame | u16 fps x100 | u8 panel_rx
  *        transport: what the transport is actually doing
  *        frame:     frame counter (signed, counts down in reverse)
  *        fps:       current speed in frames per second x 100 (0 when still)
  *        flags:     LINK_FLAG_* below; the panel shows them as lamps
+ *        panel_rx:  count of good PANEL_STATE frames received, mod 256. It
+ *                   proves the motor board still hears the panel: once the
+ *                   panel has seen this byte, a count that stops changing for
+ *                   LINK_LOSS_MS means the panel->motor wire is broken, and
+ *                   the panel shows LINK LOST and latches STOP.
  *
  * Values
  *   transport: LINK_TRANSPORT_* below
