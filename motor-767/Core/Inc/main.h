@@ -2,7 +2,7 @@
 /**
   ******************************************************************************
   * @file           : main.h
-  * @brief          : Header for main.c. Pin names for the motor blinky.
+  * @brief          : Header for main.c. Pin names for the panel-link motor.
   ******************************************************************************
   */
 /* USER CODE END Header */
@@ -28,12 +28,16 @@ void Error_Handler(void);
 #define ALM_GPIO_Port     GPIOF
 #define B1_Pin            GPIO_PIN_13  /* blue user button, active high */
 #define B1_GPIO_Port      GPIOC
-#define LD1_Pin           GPIO_PIN_0   /* green, 1 Hz heartbeat */
+#define LD1_Pin           GPIO_PIN_0   /* green: fast blink = link, slow = waiting */
 #define LD1_GPIO_Port     GPIOB
-#define LD2_Pin           GPIO_PIN_7   /* blue, bench cycle running */
+#define LD2_Pin           GPIO_PIN_7   /* blue, on while the motor is stepping */
 #define LD2_GPIO_Port     GPIOB
 #define LD3_Pin           GPIO_PIN_14  /* red, latched ALM */
 #define LD3_GPIO_Port     GPIOB
+#define LINK_TX_Pin       GPIO_PIN_10  /* UART4_TX, CN8 pin 6, to panel RX */
+#define LINK_TX_GPIO_Port GPIOC
+#define LINK_RX_Pin       GPIO_PIN_11  /* UART4_RX, CN8 pin 8, from panel TX */
+#define LINK_RX_GPIO_Port GPIOC
 
 #ifdef __cplusplus
 }

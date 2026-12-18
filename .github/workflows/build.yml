@@ -25,9 +25,9 @@ jobs:
         run: make -C hal-cubeide
       - name: Build Riverdi display demo
         run: make -C lcd-demo
-      - name: Build motor-767 HAL blinky
+      - name: Build motor-767 HAL panel link
         run: make -C motor-767
-      - name: Test motor-767 ramp and fault state machine
+      - name: Test motor-767 panel link and motion
         run: make -C motor-767 test
       - uses: actions/upload-artifact@v4
         with:

@@ -27,4 +27,7 @@ typedef struct {
 int motor_pwm_timing(uint32_t timclk_hz, uint32_t step_hz,
                      uint32_t min_pulse_us, motor_pwm_timing_t *out);
 
+/* rpm * 100. 2000 Hz at 4000 pulses/rev is 3000 (30.00 rpm). */
+uint32_t motor_hz_to_rpm_x100(uint32_t step_hz, uint32_t pulses_per_rev);
+
 #endif /* MOTOR_PWM_H */

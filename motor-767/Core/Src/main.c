@@ -2,7 +2,7 @@
 /**
   ******************************************************************************
   * @file           : main.c
-  * @brief          : NUCLEO-F767ZI motor blinky for the iSV57T-180S
+  * @brief          : NUCLEO-F767ZI panel-link motor control for the iSV57T-180S
   ******************************************************************************
   * @attention
   *
@@ -19,11 +19,13 @@
 
 #include "main.h"
 
-#include "motor_cycle.h"
 #include "motor_hw.h"
+#include "panel_link.h"
+#include "panel_motor.h"
 
 TIM_HandleTypeDef htim1;
 UART_HandleTypeDef huart3;
+UART_HandleTypeDef huart4;
 
 static uint8_t pins_ready;
 
@@ -31,11 +33,11 @@ static void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_TIM1_Init(void);
 static void MX_USART3_UART_Init(void);
+static void MX_UART4_Init(void);
 
 int main(void)
 {
-  motor_cycle_t cycle;
-  motor_cycle_cfg_t cfg;
+  panel_motor_t motor;
   uint32_t last_ms;
 
   SCB_EnableICache();
@@ -46,13 +48,14 @@ int main(void)
 
   MX_GPIO_Init();
   MX_USART3_UART_Init();
+  MX_UART4_Init();
   MX_TIM1_Init();
 
   /* USER CODE BEGIN 2 */
-  cfg = motor_cycle_default_cfg();
-  motor_cycle_init(&cycle, &cfg);
+  panel_motor_init(&motor);
   /* Boots stopped: TIM1 is not started, PE9 and PF13 are Hi-Z. */
-  motor_hw_init(&cycle);
+  motor_hw_init();
+  panel_link_start();
   last_ms = HAL_GetTick();
   /* USER CODE END 2 */
 
@@ -60,6 +63,10 @@ int main(void)
     /* USER CODE BEGIN 3 */
     uint32_t now = HAL_GetTick();
     uint32_t steps = now - last_ms;
+    uint8_t telem[16];
+    uint8_t telem_n;
+
+    panel_link_drain(&motor);
 
     /* A log line is a few milliseconds. Catch up, but don't run away
      * if the debugger halted the core. */
@@ -71,11 +78,19 @@ int main(void)
     while (steps > 0u) {
       last_ms++;
       steps--;
-      motor_cycle_tick(&cycle, motor_hw_button_down(), motor_hw_alarm_high());
-      motor_hw_apply(&cycle);
-      motor_hw_log(&cycle, last_ms);
+      panel_motor_tick(&motor, motor_hw_button_down(), motor_hw_alarm_high());
+      motor_hw_apply(&motor);
+      motor_hw_log(&motor, last_ms);
     }
-    motor_hw_heartbeat(now);
+    motor_hw_heartbeat(now, motor.link_alive);
+
+    if (motor.telem_due) {
+      motor.telem_due = 0u;
+      telem_n = panel_motor_encode_telemetry(&motor, telem, (uint8_t)sizeof telem);
+      if (telem_n > 0u) {
+        panel_link_send(telem, telem_n);
+      }
+    }
     /* USER CODE END 3 */
   }
 }
@@ -174,6 +189,25 @@ static void MX_USART3_UART_Init(void)
   huart3.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
   huart3.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
   if (HAL_UART_Init(&huart3) != HAL_OK) {
+    Error_Handler();
+  }
+}
+
+static void MX_UART4_Init(void)
+{
+  /* Panel link: PC10 TX (CN8 pin 6), PC11 RX (CN8 pin 8), 115200 8N1.
+   * Pins, clock and UART4_IRQn are in HAL_UART_MspInit. */
+  huart4.Instance = UART4;
+  huart4.Init.BaudRate = LINK_BAUD;
+  huart4.Init.WordLength = UART_WORDLENGTH_8B;
+  huart4.Init.StopBits = UART_STOPBITS_1;
+  huart4.Init.Parity = UART_PARITY_NONE;
+  huart4.Init.Mode = UART_MODE_TX_RX;
+  huart4.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart4.Init.OverSampling = UART_OVERSAMPLING_16;
+  huart4.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
+  huart4.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
+  if (HAL_UART_Init(&huart4) != HAL_OK) {
     Error_Handler();
   }
 }

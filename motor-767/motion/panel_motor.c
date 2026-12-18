@@ -1,0 +1,577 @@
+#include "panel_motor.h"
+
+#include <string.h>
+
+static uint8_t fps_ok(uint8_t fps)
+{
+  static const uint8_t choices[] = LINK_FPS_CHOICES;
+  unsigned i;
+
+  for (i = 0; i < (unsigned)(sizeof choices / sizeof choices[0]); i++) {
+    if (choices[i] == fps) {
+      return 1u;
+    }
+  }
+  return 0u;
+}
+
+static uint32_t clamp_hz(uint32_t hz)
+{
+  if (hz > MOTOR_MAX_STEP_HZ) {
+    return MOTOR_MAX_STEP_HZ;
+  }
+  return hz;
+}
+
+static uint32_t play_hz(const panel_motor_t *m)
+{
+  return clamp_hz((uint32_t)m->fps_set * PULSES_PER_FRAME);
+}
+
+static uint32_t fast_hz(const panel_motor_t *m)
+{
+  return clamp_hz((uint32_t)m->fps_set * PULSES_PER_FRAME * FAST_WIND_MULTIPLIER);
+}
+
+static uint8_t motion_allowed(const panel_motor_t *m)
+{
+  return (m->link_alive && m->tension_taut && !m->lamp &&
+          !m->fault_latched && !m->local_hold) ? 1u : 0u;
+}
+
+void panel_motor_init(panel_motor_t *m)
+{
+  memset(m, 0, sizeof(*m));
+  link_parser_init(&m->parser);
+  m->fps_set = LINK_FPS_DEFAULT;
+  m->dir = MOTOR_DIR_FWD;
+  m->phase = MOTOR_PHASE_STOPPED;
+  m->transport = LINK_TRANSPORT_STOP;
+  m->committed_transport = LINK_TRANSPORT_STOP;
+}
+
+void panel_motor_rx_reset(panel_motor_t *m)
+{
+  link_parser_init(&m->parser);
+}
+
+const char *panel_motor_transport_name(uint8_t transport)
+{
+  switch (transport) {
+  case LINK_TRANSPORT_STOP:     return "STOP";
+  case LINK_TRANSPORT_PAUSE:    return "PAUSE";
+  case LINK_TRANSPORT_PLAY:     return "PLAY";
+  case LINK_TRANSPORT_PLAY_REV: return "PLAY_REV";
+  case LINK_TRANSPORT_FAST_FWD: return "FAST_FWD";
+  case LINK_TRANSPORT_FAST_REV: return "FAST_REV";
+  default:                      return "UNKNOWN";
+  }
+}
+
+static void cancel_step(panel_motor_t *m)
+{
+  m->step_pending = 0u;
+  m->step_active = 0u;
+  m->step_left = 0u;
+  m->step_pending_pulses = 0u;
+}
+
+static void apply_state(panel_motor_t *m, const link_panel_state_t *st)
+{
+  m->link_seen = 1u;
+  m->link_alive = 1u;
+  m->link_age_ms = 0u;
+  m->panel_flags = st->flags;
+  m->tension_req = (st->flags & LINK_PANEL_TENSION) ? 1u : 0u;
+  m->lamp = (st->flags & LINK_PANEL_PREVIEW_LAMP) ? 1u : 0u;
+  m->framing = st->framing;
+  m->exposure = st->exposure;
+  m->fps_set = fps_ok(st->fps_set) ? st->fps_set : (uint8_t)LINK_FPS_DEFAULT;
+  if (st->transport < LINK_TRANSPORT_COUNT) {
+    m->panel_transport = st->transport;
+  } else {
+    m->panel_transport = LINK_TRANSPORT_STOP;
+  }
+}
+
+static void apply_step(panel_motor_t *m, uint8_t seq, int8_t frames)
+{
+  int mag;
+
+  if (m->have_step_seq && seq == m->last_step_seq) {
+    return;
+  }
+  m->have_step_seq = 1u;
+  m->last_step_seq = seq;
+
+  mag = (int)frames;
+  if (mag < 0) {
+    mag = -mag;
+  }
+  if (frames == 0 || mag > MOTOR_STEP_FRAMES_MAX) {
+    return;
+  }
+  /* Lamp, fault, or a dead link: the press is dropped, not saved. A step
+   * that arrives while tension is still winding up is kept until it is taut. */
+  if (m->fault_latched || m->lamp || !m->link_alive || !m->tension_req) {
+    return;
+  }
+
+  m->step_pending = 1u;
+  m->step_pending_dir = (frames > 0) ? (uint8_t)MOTOR_DIR_FWD : (uint8_t)MOTOR_DIR_REV;
+  m->step_pending_pulses = (uint32_t)mag * PULSES_PER_FRAME;
+}
+
+void panel_motor_rx_byte(panel_motor_t *m, uint8_t byte)
+{
+  link_frame_t frame;
+
+  if (!link_parser_byte(&m->parser, byte, &frame)) {
+    return;
+  }
+  if (frame.type == LINK_PANEL_STATE) {
+    link_panel_state_t st;
+    if (link_decode_panel_state(&frame, &st) == 0) {
+      apply_state(m, &st);
+    }
+  } else if (frame.type == LINK_STEP) {
+    uint8_t seq;
+    int8_t frames;
+    if (link_decode_step(&frame, &seq, &frames) == 0) {
+      apply_step(m, seq, frames);
+    }
+  }
+}
+
+static void hard_stop(panel_motor_t *m)
+{
+  m->fault_latched = 1u;
+  m->step_hz = 0u;
+  m->pulse_acc = 0u;
+  m->phase = MOTOR_PHASE_STOPPED;
+  m->setup_left = 0u;
+  cancel_step(m);
+}
+
+static void update_link(panel_motor_t *m)
+{
+  if (!m->link_seen) {
+    m->link_alive = 0u;
+    return;
+  }
+  if (m->link_age_ms < LINK_LOSS_MS) {
+    m->link_age_ms++;
+  }
+  if (m->link_age_ms >= LINK_LOSS_MS) {
+    m->link_alive = 0u;
+  }
+}
+
+static void update_tension(panel_motor_t *m)
+{
+#if !BENCH_SIM_TENSION
+  m->tension_taut = (m->link_alive && m->tension_req) ? 1u : 0u;
+  m->tension_ms = 0u;
+  return;
+#else
+  if (!m->link_alive || !m->tension_req) {
+    m->tension_taut = 0u;
+    m->tension_ms = 0u;
+    return;
+  }
+  if (!m->tension_taut) {
+    if (m->tension_ms < MOTOR_TENSION_MS) {
+      m->tension_ms++;
+    }
+    if (m->tension_ms >= MOTOR_TENSION_MS) {
+      m->tension_taut = 1u;
+    }
+  }
+#endif
+}
+
+static uint8_t debounce(panel_motor_t *m, uint8_t button_down)
+{
+  uint8_t down = button_down ? 1u : 0u;
+
+  if (down == m->debounced_down) {
+    m->debounce_ms = 0u;
+    return 0u;
+  }
+  m->debounce_ms++;
+  if (m->debounce_ms < MOTOR_BUTTON_DEBOUNCE_MS) {
+    return 0u;
+  }
+  m->debounced_down = down;
+  m->debounce_ms = 0u;
+  return down;
+}
+
+static void on_press(panel_motor_t *m)
+{
+  if (m->fault_latched) {
+    if (!m->alarm) {
+      m->fault_latched = 0u;
+      m->local_hold = 1u;
+      cancel_step(m);
+    }
+    return;
+  }
+  if (m->phase != MOTOR_PHASE_STOPPED || m->step_hz > 0u ||
+      m->step_pending || m->step_active) {
+    m->local_hold = 1u;
+    cancel_step(m);
+  }
+}
+
+typedef struct {
+  uint8_t run;
+  motor_dir_t dir;
+  uint32_t hz;
+  uint8_t transport;
+  uint8_t is_step;
+} want_t;
+
+static void resolve(panel_motor_t *m, want_t *w)
+{
+  memset(w, 0, sizeof(*w));
+  w->dir = m->dir;
+  w->transport = LINK_TRANSPORT_STOP;
+
+  if (m->fault_latched || m->lamp || !m->link_alive || !m->tension_req || m->local_hold) {
+    cancel_step(m);
+  }
+
+  if (!motion_allowed(m)) {
+    return;
+  }
+
+  /* Queued STEP waits until the shaft is still, then owns the move so a
+   * stale PLAY cannot resume under it. The panel sends STOP first. */
+  if (m->step_pending && !m->step_active) {
+    if (m->phase != MOTOR_PHASE_STOPPED || m->step_hz > 0u) {
+      return;
+    }
+    m->step_active = 1u;
+    m->step_dir = m->step_pending_dir;
+    m->step_left = m->step_pending_pulses;
+    m->step_pending = 0u;
+  }
+
+  if (m->step_active) {
+    if (m->step_left == 0u && m->step_hz == 0u && m->phase == MOTOR_PHASE_STOPPED) {
+      m->step_active = 0u;
+    } else {
+      w->run = 1u;
+      w->is_step = 1u;
+      w->dir = (motor_dir_t)m->step_dir;
+      w->hz = MOTOR_STEP_HZ;
+      w->transport = (m->step_dir == (uint8_t)MOTOR_DIR_REV)
+                         ? (uint8_t)LINK_TRANSPORT_PLAY_REV
+                         : (uint8_t)LINK_TRANSPORT_PLAY;
+      return;
+    }
+  }
+
+  switch (m->panel_transport) {
+  case LINK_TRANSPORT_PLAY:
+    w->run = 1u;
+    w->dir = MOTOR_DIR_FWD;
+    w->hz = play_hz(m);
+    w->transport = LINK_TRANSPORT_PLAY;
+    break;
+  case LINK_TRANSPORT_PLAY_REV:
+    w->run = 1u;
+    w->dir = MOTOR_DIR_REV;
+    w->hz = play_hz(m);
+    w->transport = LINK_TRANSPORT_PLAY_REV;
+    break;
+  case LINK_TRANSPORT_FAST_FWD:
+    w->run = 1u;
+    w->dir = MOTOR_DIR_FWD;
+    w->hz = fast_hz(m);
+    w->transport = LINK_TRANSPORT_FAST_FWD;
+    break;
+  case LINK_TRANSPORT_FAST_REV:
+    w->run = 1u;
+    w->dir = MOTOR_DIR_REV;
+    w->hz = fast_hz(m);
+    w->transport = LINK_TRANSPORT_FAST_REV;
+    break;
+  case LINK_TRANSPORT_PAUSE:
+    w->transport = LINK_TRANSPORT_PAUSE;
+    break;
+  default:
+    break;
+  }
+}
+
+static void ramp_toward(panel_motor_t *m, uint32_t target)
+{
+  if (m->step_hz < target) {
+    uint32_t next = m->step_hz + MOTOR_ACCEL_HZ_PER_MS;
+    m->step_hz = (next > target) ? target : next;
+  } else if (m->step_hz > target) {
+    if (m->step_hz - target > MOTOR_ACCEL_HZ_PER_MS) {
+      m->step_hz -= MOTOR_ACCEL_HZ_PER_MS;
+    } else {
+      m->step_hz = target;
+    }
+  }
+}
+
+/* Pulses emitted if this millisecond starts decelerating from hz. Mirrors
+ * ramp_toward(0) then the accumulator in emit_pulses(). */
+static uint32_t pulses_if_decel(uint32_t hz, uint32_t acc)
+{
+  uint32_t n = 0u;
+  uint32_t guard = 0u;
+
+  while (hz > 0u && guard < 20000u) {
+    if (hz > MOTOR_ACCEL_HZ_PER_MS) {
+      hz -= MOTOR_ACCEL_HZ_PER_MS;
+    } else {
+      hz = 0u;
+    }
+    acc += hz;
+    n += acc / 1000u;
+    acc %= 1000u;
+    guard++;
+  }
+  return n;
+}
+
+/* Pulses if this tick ramps toward target and then decelerates to 0.
+ * Used so a STEP starts slowing down one tick before the stop distance
+ * would be overrun, and still lands on an exact pulse count at 0 Hz. */
+static uint32_t pulses_commit(uint32_t hz, uint32_t acc, uint32_t target)
+{
+  uint32_t n;
+
+  if (hz < target) {
+    uint32_t next = hz + MOTOR_ACCEL_HZ_PER_MS;
+    hz = (next > target) ? target : next;
+  } else if (hz > target) {
+    if (hz - target > MOTOR_ACCEL_HZ_PER_MS) {
+      hz -= MOTOR_ACCEL_HZ_PER_MS;
+    } else {
+      hz = target;
+    }
+  }
+  acc += hz;
+  n = acc / 1000u;
+  acc %= 1000u;
+  return n + pulses_if_decel(hz, acc);
+}
+
+static void emit_pulses(panel_motor_t *m)
+{
+  uint32_t n;
+
+  if (m->step_hz == 0u) {
+    return;
+  }
+  m->pulse_acc += m->step_hz;
+  n = m->pulse_acc / 1000u;
+  m->pulse_acc %= 1000u;
+  if (m->step_active) {
+    if (n > m->step_left) {
+      n = m->step_left;
+      m->pulse_acc = 0u;
+    }
+    m->step_left -= n;
+  }
+  if (n == 0u) {
+    return;
+  }
+  if (m->dir == MOTOR_DIR_REV) {
+    m->pulse_pos -= (int32_t)n;
+  } else {
+    m->pulse_pos += (int32_t)n;
+  }
+}
+
+static void finish_stopped(panel_motor_t *m)
+{
+  m->phase = MOTOR_PHASE_STOPPED;
+  m->step_hz = 0u;
+  m->pulse_acc = 0u;
+  m->setup_left = 0u;
+}
+
+static void begin_dir_setup(panel_motor_t *m, motor_dir_t dir, uint8_t transport)
+{
+  m->dir = dir;
+  m->step_hz = 0u;
+  m->pulse_acc = 0u;
+  m->phase = MOTOR_PHASE_DIR_SETUP;
+  m->setup_left = MOTOR_DIR_SETUP_MS;
+  m->committed_transport = transport;
+}
+
+static void service_motion(panel_motor_t *m)
+{
+  want_t w;
+  uint32_t target;
+
+  resolve(m, &w);
+
+  if (m->phase == MOTOR_PHASE_STOPPED) {
+    if (!w.run) {
+      m->step_hz = 0u;
+      return;
+    }
+    begin_dir_setup(m, w.dir, w.transport);
+    return;
+  }
+
+  if (m->phase == MOTOR_PHASE_DIR_SETUP) {
+    if (!w.run) {
+      finish_stopped(m);
+      return;
+    }
+    if (w.dir != m->dir) {
+      begin_dir_setup(m, w.dir, w.transport);
+      return;
+    }
+    m->committed_transport = w.transport;
+    m->step_hz = 0u;
+    if (m->setup_left > 0u) {
+      m->setup_left--;
+    }
+    if (m->setup_left > 0u) {
+      return;
+    }
+    m->phase = MOTOR_PHASE_MOVING;
+  }
+
+  if (!w.run || w.dir != m->dir) {
+    if (m->step_hz == 0u) {
+      finish_stopped(m);
+      if (w.run) {
+        begin_dir_setup(m, w.dir, w.transport);
+      }
+      return;
+    }
+    ramp_toward(m, 0u);
+    emit_pulses(m);
+    if (m->step_hz == 0u) {
+      finish_stopped(m);
+    }
+    return;
+  }
+
+  m->committed_transport = w.transport;
+  target = w.hz;
+  if (w.is_step) {
+    if (m->step_left == 0u && m->step_hz == 0u) {
+      m->step_active = 0u;
+      finish_stopped(m);
+      return;
+    }
+    /* Decel when staying at this speed (or speeding up) would finish past
+     * the budget. After the budget is spent, keep slowing to 0 Hz with no
+     * further pulses so the stop itself is still a ramp. */
+    if (m->step_left == 0u ||
+        pulses_commit(m->step_hz, m->pulse_acc, 0u) >= m->step_left ||
+        pulses_commit(m->step_hz, m->pulse_acc, w.hz) > m->step_left) {
+      target = 0u;
+    }
+  }
+
+  ramp_toward(m, target);
+  emit_pulses(m);
+  if (w.is_step && m->step_left == 0u && m->step_hz == 0u) {
+    m->step_active = 0u;
+    finish_stopped(m);
+  }
+}
+
+static void publish(panel_motor_t *m)
+{
+  uint32_t fps;
+
+  m->pulses_enabled = (m->step_hz > 0u && !m->fault_latched) ? 1u : 0u;
+  m->dir_asserted = (m->phase != MOTOR_PHASE_STOPPED) ? 1u : 0u;
+  m->frame = m->pulse_pos / (int32_t)PULSES_PER_FRAME;
+
+  if (m->phase == MOTOR_PHASE_STOPPED && m->step_hz == 0u) {
+    m->transport = (m->panel_transport == LINK_TRANSPORT_PAUSE)
+                       ? (uint8_t)LINK_TRANSPORT_PAUSE
+                       : (uint8_t)LINK_TRANSPORT_STOP;
+  } else {
+    m->transport = m->committed_transport;
+  }
+
+  fps = (m->step_hz * 100u) / PULSES_PER_FRAME;
+  if (fps > 65535u) {
+    fps = 65535u;
+  }
+  m->fps_x100 = (uint16_t)fps;
+
+  m->telem_flags = 0u;
+  if (m->step_hz > 0u) {
+    m->telem_flags |= LINK_FLAG_MOTOR;
+  }
+  if (m->lamp) {
+    m->telem_flags |= LINK_FLAG_PREVIEW;
+  }
+  if (m->tension_taut) {
+    m->telem_flags |= LINK_FLAG_TENSION;
+  }
+
+  m->telem_div++;
+  if (m->telem_div >= MOTOR_TELEM_PERIOD_MS) {
+    m->telem_div = 0u;
+    m->telem_due = 1u;
+  }
+}
+
+void panel_motor_tick(panel_motor_t *m, uint8_t button_down, uint8_t alarm_high)
+{
+  m->alarm = alarm_high ? 1u : 0u;
+  if (m->alarm) {
+    hard_stop(m);
+  }
+
+  update_link(m);
+  update_tension(m);
+
+  if (debounce(m, button_down)) {
+    on_press(m);
+  }
+  if (m->panel_transport == LINK_TRANSPORT_STOP ||
+      m->panel_transport == LINK_TRANSPORT_PAUSE) {
+    m->local_hold = 0u;
+  }
+
+  if (m->fault_latched) {
+    m->step_hz = 0u;
+    m->pulses_enabled = 0u;
+    m->phase = MOTOR_PHASE_STOPPED;
+    publish(m);
+    return;
+  }
+
+  service_motion(m);
+  publish(m);
+}
+
+uint8_t panel_motor_encode_telemetry(const panel_motor_t *m, uint8_t *dst, uint8_t dst_cap)
+{
+  uint8_t p[10];
+  uint32_t frame_u;
+
+  frame_u = (uint32_t)m->frame;
+  p[0] = (uint8_t)LINK_PROTOCOL_VERSION;
+  p[1] = m->transport;
+  p[2] = (uint8_t)m->telem_flags;
+  p[3] = (uint8_t)(m->telem_flags >> 8);
+  p[4] = (uint8_t)frame_u;
+  p[5] = (uint8_t)(frame_u >> 8);
+  p[6] = (uint8_t)(frame_u >> 16);
+  p[7] = (uint8_t)(frame_u >> 24);
+  p[8] = (uint8_t)m->fps_x100;
+  p[9] = (uint8_t)(m->fps_x100 >> 8);
+  return link_frame_encode(LINK_TELEMETRY, p, 10u, dst, dst_cap);
+}

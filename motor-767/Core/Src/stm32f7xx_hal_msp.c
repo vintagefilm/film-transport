@@ -30,27 +30,48 @@ void HAL_UART_MspInit(UART_HandleTypeDef *huart)
 {
   GPIO_InitTypeDef gpio = {0};
 
-  if (huart->Instance != USART3) {
+  if (huart->Instance == USART3) {
+    __HAL_RCC_USART3_CLK_ENABLE();
+    __HAL_RCC_GPIOD_CLK_ENABLE();
+
+    /* ST-LINK virtual COM port: PD8 TX, PD9 RX, AF7. */
+    gpio.Pin = GPIO_PIN_8 | GPIO_PIN_9;
+    gpio.Mode = GPIO_MODE_AF_PP;
+    gpio.Pull = GPIO_PULLUP;
+    gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+    gpio.Alternate = GPIO_AF7_USART3;
+    HAL_GPIO_Init(GPIOD, &gpio);
     return;
   }
 
-  __HAL_RCC_USART3_CLK_ENABLE();
-  __HAL_RCC_GPIOD_CLK_ENABLE();
+  if (huart->Instance == UART4) {
+    __HAL_RCC_UART4_CLK_ENABLE();
+    __HAL_RCC_GPIOC_CLK_ENABLE();
 
-  /* ST-LINK virtual COM port: PD8 TX, PD9 RX, AF7. */
-  gpio.Pin = GPIO_PIN_8 | GPIO_PIN_9;
-  gpio.Mode = GPIO_MODE_AF_PP;
-  gpio.Pull = GPIO_PULLUP;
-  gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
-  gpio.Alternate = GPIO_AF7_USART3;
-  HAL_GPIO_Init(GPIOD, &gpio);
+    /* Panel link, AF8, no flow control. PC10 TX = CN8 pin 6,
+     * PC11 RX = CN8 pin 8. Cross these to the panel. */
+    gpio.Pin = GPIO_PIN_10 | GPIO_PIN_11;
+    gpio.Mode = GPIO_MODE_AF_PP;
+    gpio.Pull = GPIO_PULLUP;
+    gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+    gpio.Alternate = GPIO_AF8_UART4;
+    HAL_GPIO_Init(GPIOC, &gpio);
+
+    HAL_NVIC_SetPriority(UART4_IRQn, 6, 0);
+    HAL_NVIC_EnableIRQ(UART4_IRQn);
+  }
 }
 
 void HAL_UART_MspDeInit(UART_HandleTypeDef *huart)
 {
-  if (huart->Instance != USART3) {
+  if (huart->Instance == USART3) {
+    __HAL_RCC_USART3_CLK_DISABLE();
+    HAL_GPIO_DeInit(GPIOD, GPIO_PIN_8 | GPIO_PIN_9);
     return;
   }
-  __HAL_RCC_USART3_CLK_DISABLE();
-  HAL_GPIO_DeInit(GPIOD, GPIO_PIN_8 | GPIO_PIN_9);
+  if (huart->Instance == UART4) {
+    HAL_NVIC_DisableIRQ(UART4_IRQn);
+    __HAL_RCC_UART4_CLK_DISABLE();
+    HAL_GPIO_DeInit(GPIOC, GPIO_PIN_10 | GPIO_PIN_11);
+  }
 }

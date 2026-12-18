@@ -11,6 +11,7 @@
 #include "stm32f7xx_it.h"
 
 extern TIM_HandleTypeDef htim1;
+extern UART_HandleTypeDef huart4;
 
 void NMI_Handler(void)
 {
@@ -48,6 +49,8 @@ void SysTick_Handler(void)
 }
 
 /* USER CODE BEGIN 1 */
-/* The bench cycle is not stepped from this interrupt. main() drains
- * HAL_GetTick() so the UART log and the PWM update stay out of the IRQ. */
+void UART4_IRQHandler(void)
+{
+  HAL_UART_IRQHandler(&huart4);
+}
 /* USER CODE END 1 */

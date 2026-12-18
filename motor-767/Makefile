@@ -1,6 +1,6 @@
-# NUCLEO-F767ZI motor blinky. Same sources STM32CubeIDE builds.
+# NUCLEO-F767ZI panel-link motor control. Same sources STM32CubeIDE builds.
 #   make        firmware (arm-none-eabi-gcc)
-#   make test   host tests of the ramp / cycle / fault state machine
+#   make test   host tests of the link, the ramp and the fault latch
 
 TARGET  = motor-767
 BUILD   = build
@@ -13,12 +13,14 @@ DEV = Drivers/CMSIS/Device/ST/STM32F7xx
 
 APP_SRCS = Core/Src/main.c \
            Core/Src/motor_hw.c \
+           Core/Src/panel_link.c \
            Core/Src/stm32f7xx_it.c \
            Core/Src/stm32f7xx_hal_msp.c \
            Core/Src/system_stm32f7xx.c \
            Core/Src/syscalls.c \
            Core/Src/sysmem.c \
-           motion/motor_cycle.c \
+           motion/link_frame.c \
+           motion/panel_motor.c \
            motion/motor_pwm.c
 
 HAL_SRCS = $(HAL)/Src/stm32f7xx_hal.c \

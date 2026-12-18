@@ -122,7 +122,7 @@ static void pwm_start(const motor_pwm_timing_t *t)
   pwm_on = 1u;
 }
 
-void motor_hw_init(const motor_cycle_t *cycle)
+void motor_hw_init(void)
 {
   char line[96];
   int n;
@@ -135,10 +135,9 @@ void motor_hw_init(const motor_cycle_t *cycle)
   HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin, GPIO_PIN_RESET);
 
   n = snprintf(line, sizeof line,
-               "\r\nmotor-767 blinky  TIMCLK %lu Hz  %lu ppr  target %lu Hz\r\n",
+               "\r\nmotor-767 panel link  TIMCLK %lu Hz  UART4 115200  %u ppr\r\n",
                (unsigned long)timclk_hz,
-               (unsigned long)cycle->cfg.pulses_per_rev,
-               (unsigned long)cycle->cfg.target_step_hz);
+               (unsigned)MOTOR_PULSES_PER_REV);
   if (n > 0) {
     (void)HAL_UART_Transmit(&huart3, (uint8_t *)line, (uint16_t)n, 50);
   }
@@ -154,23 +153,20 @@ uint8_t motor_hw_alarm_high(void)
   return (HAL_GPIO_ReadPin(ALM_GPIO_Port, ALM_Pin) == GPIO_PIN_SET) ? 1u : 0u;
 }
 
-void motor_hw_apply(const motor_cycle_t *cycle)
+void motor_hw_apply(const panel_motor_t *motor)
 {
-  /* Direction changes only while the pulse pin is released. The state
-   * machine already waited dir_setup_ms (and the whole pause) first. */
-  if (!cycle->pulses_enabled) {
-    if (cycle->dir_asserted) {
-      dir_drive(cycle->dir);
+  /* Direction is changed only while the controller is holding pulses
+   * off (DIR_SETUP, at least 1 ms, which covers the drive's 5 us). */
+  if (!motor->pulses_enabled) {
+    if (motor->dir_asserted) {
+      dir_drive(motor->dir);
     } else {
       dir_release();
     }
-  }
-
-  if (!cycle->pulses_enabled) {
     pwm_stop();
   } else {
     motor_pwm_timing_t timing;
-    if (motor_pwm_timing(timclk_hz, cycle->step_hz, MOTOR_MIN_PULSE_US, &timing) != 0) {
+    if (motor_pwm_timing(timclk_hz, motor->step_hz, MOTOR_MIN_PULSE_US, &timing) != 0) {
       pwm_stop();
     } else if (!pwm_on) {
       pwm_start(&timing);
@@ -179,51 +175,49 @@ void motor_hw_apply(const motor_cycle_t *cycle)
     }
   }
 
-  HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin, cycle->running ? GPIO_PIN_SET : GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin, cycle->fault_latched ? GPIO_PIN_SET : GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin,
+                    motor->pulses_enabled ? GPIO_PIN_SET : GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin,
+                    motor->fault_latched ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }
 
-void motor_hw_heartbeat(uint32_t now_ms)
+void motor_hw_heartbeat(uint32_t now_ms, uint8_t link_alive)
 {
-  GPIO_PinState on = ((now_ms / 500u) & 1u) ? GPIO_PIN_SET : GPIO_PIN_RESET;
+  uint32_t half = link_alive ? 100u : 500u;
+  GPIO_PinState on = ((now_ms / half) & 1u) ? GPIO_PIN_SET : GPIO_PIN_RESET;
   HAL_GPIO_WritePin(LD1_GPIO_Port, LD1_Pin, on);
 }
 
-void motor_hw_log(const motor_cycle_t *cycle, uint32_t now_ms)
+void motor_hw_log(const panel_motor_t *motor, uint32_t now_ms)
 {
-  static uint8_t inited;
-  static motor_phase_t prev_phase;
-  static motor_dir_t prev_dir;
-  static uint8_t prev_fault;
   static uint32_t last_ms;
-  char line[120];
+  static uint8_t inited;
+  char line[160];
   uint32_t rpm;
   int n;
-  int changed;
 
-  changed = (!inited || cycle->phase != prev_phase || cycle->dir != prev_dir ||
-             cycle->fault_latched != prev_fault) ? 1 : 0;
-  if (!changed && (uint32_t)(now_ms - last_ms) < 250u) {
+  if (inited && (uint32_t)(now_ms - last_ms) < 250u) {
     return;
   }
 
-  rpm = motor_hz_to_rpm_x100(cycle->step_hz, cycle->cfg.pulses_per_rev);
+  rpm = motor_hz_to_rpm_x100(motor->step_hz, MOTOR_PULSES_PER_REV);
   n = snprintf(line, sizeof line,
-               "%-9s dir=%s hz=%4lu rpm=%2lu.%02lu alm=%u fault=%u\r\n",
-               motor_cycle_phase_name(cycle->phase),
-               (cycle->dir == MOTOR_DIR_REV) ? "REV" : "FWD",
-               (unsigned long)cycle->step_hz,
+               "%-4s %-8s dir=%s hz=%5lu rpm=%3lu.%02lu frame=%ld tension=%u lamp=%u alm=%u fault=%u\r\n",
+               motor->link_alive ? "LINK" : "WAIT",
+               panel_motor_transport_name(motor->transport),
+               (motor->dir == MOTOR_DIR_REV) ? "REV" : "FWD",
+               (unsigned long)motor->step_hz,
                (unsigned long)(rpm / 100u),
                (unsigned long)(rpm % 100u),
-               (unsigned)cycle->alarm,
-               (unsigned)cycle->fault_latched);
+               (long)motor->frame,
+               (unsigned)motor->tension_taut,
+               (unsigned)motor->lamp,
+               (unsigned)motor->alarm,
+               (unsigned)motor->fault_latched);
   if (n > 0) {
     (void)HAL_UART_Transmit(&huart3, (uint8_t *)line, (uint16_t)n, 50);
   }
 
   inited = 1u;
-  prev_phase = cycle->phase;
-  prev_dir = cycle->dir;
-  prev_fault = cycle->fault_latched;
   last_ms = now_ms;
 }

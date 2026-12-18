@@ -1,5 +1,13 @@
 #include "motor_pwm.h"
 
+uint32_t motor_hz_to_rpm_x100(uint32_t step_hz, uint32_t pulses_per_rev)
+{
+  if (pulses_per_rev == 0u) {
+    return 0u;
+  }
+  return (uint32_t)(((uint64_t)step_hz * 6000ull) / pulses_per_rev);
+}
+
 int motor_pwm_timing(uint32_t timclk_hz, uint32_t step_hz,
                      uint32_t min_pulse_us, motor_pwm_timing_t *out)
 {

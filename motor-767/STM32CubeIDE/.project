@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <projectDescription>
 	<name>motor-767</name>
-	<comment>NUCLEO-F767ZI motor blinky, STM32 HAL</comment>
+	<comment>NUCLEO-F767ZI panel-link motor control, STM32 HAL</comment>
 	<projects>
 	</projects>
 	<buildSpec>

@@ -1,0 +1,835 @@
+/* Host tests: link frames, panel-driven motion, telemetry.
+ * The motion sources compiled here are the ones the firmware links. */
+#include "panel_motor.h"
+#include "motor_pwm.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int failures;
+
+#define CHECK(cond)                                                          \
+  do {                                                                       \
+    if (!(cond)) {                                                           \
+      fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);        \
+      failures++;                                                            \
+    }                                                                        \
+  } while (0)
+
+static uint8_t crc8(uint8_t crc, uint8_t byte)
+{
+  int i;
+  crc ^= byte;
+  for (i = 0; i < 8; i++) {
+    crc = (crc & 0x80u) ? (uint8_t)((crc << 1) ^ 0x07u) : (uint8_t)(crc << 1);
+  }
+  return crc;
+}
+
+static void feed(panel_motor_t *m, const uint8_t *bytes, unsigned n)
+{
+  unsigned i;
+  for (i = 0; i < n; i++) {
+    panel_motor_rx_byte(m, bytes[i]);
+  }
+}
+
+static uint8_t encode_state(uint8_t *dst, uint8_t cap, uint8_t transport,
+                            int16_t framing, uint16_t exposure, uint8_t flags,
+                            uint8_t fps)
+{
+  uint8_t p[8];
+  uint16_t fr = (uint16_t)framing;
+  p[0] = (uint8_t)LINK_PROTOCOL_VERSION;
+  p[1] = transport;
+  p[2] = (uint8_t)fr;
+  p[3] = (uint8_t)(fr >> 8);
+  p[4] = (uint8_t)exposure;
+  p[5] = (uint8_t)(exposure >> 8);
+  p[6] = flags;
+  p[7] = fps;
+  return link_frame_encode(LINK_PANEL_STATE, p, 8u, dst, cap);
+}
+
+static void send_state(panel_motor_t *m, uint8_t transport, int16_t framing,
+                       uint16_t exposure, uint8_t flags, uint8_t fps)
+{
+  uint8_t frame[24];
+  uint8_t n = encode_state(frame, (uint8_t)sizeof frame, transport, framing,
+                           exposure, flags, fps);
+  CHECK(n == 12u);
+  feed(m, frame, n);
+}
+
+static void send_step(panel_motor_t *m, uint8_t seq, int8_t frames)
+{
+  uint8_t p[2];
+  uint8_t frame[8];
+  uint8_t n;
+  p[0] = seq;
+  p[1] = (uint8_t)frames;
+  n = link_frame_encode(LINK_STEP, p, 2u, frame, (uint8_t)sizeof frame);
+  CHECK(n == 6u);
+  feed(m, frame, n);
+}
+
+/* Panel state on every tick, so a long ramp does not look like link loss. */
+static void tick_live(panel_motor_t *m, uint8_t transport, uint8_t flags, uint8_t fps)
+{
+  send_state(m, transport, 0, 500u, flags, fps);
+  panel_motor_tick(m, 0u, 0u);
+}
+
+static void make_taut(panel_motor_t *m)
+{
+  uint32_t i;
+  for (i = 0; i < MOTOR_TENSION_MS; i++) {
+    if ((i % 200u) == 0u) {
+      send_state(m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+    }
+    panel_motor_tick(m, 0u, 0u);
+    if (i + 1u < MOTOR_TENSION_MS) {
+      CHECK(m->tension_taut == 0u);
+    }
+  }
+  CHECK(m->tension_taut == 1u);
+  CHECK(m->link_alive == 1u);
+  CHECK(m->step_hz == 0u);
+  CHECK(m->pulses_enabled == 0u);
+}
+
+static int stopped_idle(const panel_motor_t *m)
+{
+  return m->phase == MOTOR_PHASE_STOPPED && m->step_hz == 0u &&
+         !m->step_active && !m->step_pending;
+}
+
+static void test_crc_and_parser(void)
+{
+  link_parser_t parser;
+  link_frame_t frame;
+  uint8_t payload[8] = {1u, 2u, 0x2cu, 0x01u, 0xf4u, 0x01u, 0x01u, 24u};
+  uint8_t good[16];
+  uint8_t bad[16];
+  uint8_t extra[32];
+  uint8_t n;
+  uint8_t crc;
+  unsigned i;
+  int got;
+
+  CHECK(link_crc8(0u, 0x10u) == 0x70u);
+  CHECK(crc8(0u, 0x10u) == 0x70u);
+
+  n = link_frame_encode(LINK_PANEL_STATE, payload, 8u, good, (uint8_t)sizeof good);
+  CHECK(n == 12u);
+  CHECK(good[0] == 0xa5u);
+  CHECK(good[11] == 0x26u);
+  crc = 0u;
+  for (i = 1; i < 11u; i++) {
+    crc = link_crc8(crc, good[i]);
+  }
+  CHECK(crc == good[11]);
+
+  link_parser_init(&parser);
+  got = 0;
+  for (i = 0; i < n; i++) {
+    int r = link_parser_byte(&parser, good[i], &frame);
+    if (i + 1u < n) {
+      CHECK(r == 0);
+    }
+    got = r;
+  }
+  CHECK(got == 1);
+  CHECK(frame.type == LINK_PANEL_STATE);
+  CHECK(frame.len == 8u);
+  CHECK(memcmp(frame.payload, payload, 8u) == 0);
+
+  /* Three-byte chunks, including a short first chunk. */
+  link_parser_init(&parser);
+  got = 0;
+  for (i = 0; i < n;) {
+    unsigned c;
+    for (c = 0; c < 3u && i < n; c++, i++) {
+      got += link_parser_byte(&parser, good[i], &frame);
+    }
+  }
+  CHECK(got == 1);
+  CHECK(frame.payload[7] == 24u);
+
+  memcpy(bad, good, n);
+  bad[n - 1u] ^= 0xffu;
+  link_parser_init(&parser);
+  CHECK(link_parser_byte(&parser, 0x00u, &frame) == 0);
+  CHECK(link_parser_byte(&parser, 0xffu, &frame) == 0);
+  CHECK(link_parser_byte(&parser, 0x13u, &frame) == 0);
+  got = 0;
+  for (i = 0; i < n; i++) {
+    got += link_parser_byte(&parser, bad[i], &frame);
+  }
+  CHECK(got == 0);
+  /* Illegal length, then a good frame still locks. */
+  CHECK(link_parser_byte(&parser, 0xa5u, &frame) == 0);
+  CHECK(link_parser_byte(&parser, 0x10u, &frame) == 0);
+  CHECK(link_parser_byte(&parser, 40u, &frame) == 0);
+  got = 0;
+  for (i = 0; i < n; i++) {
+    got += link_parser_byte(&parser, good[i], &frame);
+  }
+  CHECK(got == 1);
+  CHECK(frame.type == LINK_PANEL_STATE);
+
+  extra[0] = 0x7fu;
+  n = link_frame_encode(0x7fu, extra, 1u, bad, (uint8_t)sizeof bad);
+  link_parser_init(&parser);
+  got = 0;
+  for (i = 0; i < n; i++) {
+    got += link_parser_byte(&parser, bad[i], &frame);
+  }
+  CHECK(got == 1);
+  CHECK(frame.type == 0x7fu);
+  CHECK(frame.len == 1u);
+
+  {
+    uint8_t long_payload[10];
+    link_panel_state_t st;
+    memcpy(long_payload, payload, 8u);
+    long_payload[8] = 0xabu;
+    long_payload[9] = 0xcdu;
+    n = link_frame_encode(LINK_PANEL_STATE, long_payload, 10u, extra, (uint8_t)sizeof extra);
+    CHECK(n == 14u);
+    got = 0;
+    for (i = 0; i < n; i++) {
+      got += link_parser_byte(&parser, extra[i], &frame);
+    }
+    CHECK(got == 1);
+    CHECK(frame.len == 10u);
+    CHECK(link_decode_panel_state(&frame, &st) == 0);
+    CHECK(st.transport == LINK_TRANSPORT_PLAY);
+    CHECK(st.framing == 300);
+    CHECK(st.exposure == 500u);
+    CHECK(st.flags == LINK_PANEL_TENSION);
+    CHECK(st.fps_set == 24u);
+
+    /* Trailing junk, then another good 8-byte frame. */
+    CHECK(link_parser_byte(&parser, 0x00u, &frame) == 0);
+    CHECK(link_parser_byte(&parser, 0x11u, &frame) == 0);
+    CHECK(link_parser_byte(&parser, 0x22u, &frame) == 0);
+    got = 0;
+    for (i = 0; i < 12u; i++) {
+      got += link_parser_byte(&parser, good[i], &frame);
+    }
+    CHECK(got == 1);
+    CHECK(frame.len == 8u);
+  }
+}
+
+static void test_boot_stays_stopped(void)
+{
+  panel_motor_t m;
+  uint32_t i;
+
+  panel_motor_init(&m);
+  CHECK(m.phase == MOTOR_PHASE_STOPPED);
+  CHECK(m.step_hz == 0u);
+  CHECK(m.pulses_enabled == 0u);
+  CHECK(m.dir_asserted == 0u);
+  CHECK(m.fault_latched == 0u);
+  CHECK(m.link_alive == 0u);
+  CHECK(m.frame == 0);
+  CHECK(m.fps_set == LINK_FPS_DEFAULT);
+
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.phase == MOTOR_PHASE_STOPPED);
+  CHECK(m.pulses_enabled == 0u);
+
+  for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS + 50u; i++) {
+    panel_motor_tick(&m, 1u, 0u);
+    CHECK(m.phase == MOTOR_PHASE_STOPPED);
+    CHECK(m.step_hz == 0u);
+    CHECK(m.pulses_enabled == 0u);
+  }
+}
+
+static void test_panel_state_and_speeds(void)
+{
+  panel_motor_t m;
+  uint32_t i;
+  uint32_t prev;
+
+  panel_motor_init(&m);
+  /* Chunked RX: one byte at a time, including an unknown transport and
+   * out-of-range framing, exposure and fps. */
+  {
+    uint8_t frame[24];
+    uint8_t n = encode_state(frame, (uint8_t)sizeof frame, 9u, -600, 5000u,
+                             LINK_PANEL_TENSION, 99u);
+    CHECK(n > 1u);
+    for (i = 0; i + 1u < n; i++) {
+      uint8_t one = frame[i];
+      feed(&m, &one, 1u);
+      CHECK(m.link_alive == 0u);
+    }
+    feed(&m, &frame[n - 1u], 1u);
+  }
+  CHECK(m.link_alive == 1u);
+  CHECK(m.panel_transport == LINK_TRANSPORT_STOP);
+  CHECK(m.framing == -500);
+  CHECK(m.exposure == 1000u);
+  CHECK(m.fps_set == 24u);
+  CHECK(m.tension_req == 1u);
+  CHECK(m.tension_taut == 0u);
+
+  make_taut(&m);
+  prev = 0u;
+  for (i = 0; i < 1500u && m.step_hz != 6000u; i++) {
+    uint32_t delta;
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+    delta = (m.step_hz > prev) ? (m.step_hz - prev) : (prev - m.step_hz);
+    CHECK(delta <= MOTOR_ACCEL_HZ_PER_MS);
+    CHECK(m.step_hz >= prev);
+    CHECK(m.dir == MOTOR_DIR_FWD);
+    if (m.step_hz > 0u) {
+      CHECK(m.pulses_enabled == 1u);
+      CHECK((m.telem_flags & LINK_FLAG_MOTOR) != 0u);
+    } else {
+      CHECK(m.pulses_enabled == 0u);
+    }
+    prev = m.step_hz;
+  }
+  CHECK(m.step_hz == 6000u);
+  CHECK(m.transport == LINK_TRANSPORT_PLAY);
+  CHECK(m.fps_x100 == 2400u);
+  CHECK(motor_hz_to_rpm_x100(6000u, MOTOR_PULSES_PER_REV) == 9000u);
+  CHECK(motor_hz_to_rpm_x100(1500u, MOTOR_PULSES_PER_REV) == 2250u);
+  CHECK(motor_hz_to_rpm_x100(2000u, MOTOR_PULSES_PER_REV) == 3000u);
+
+  prev = m.step_hz;
+  for (i = 0; i < 2000u && m.step_hz != 1500u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 6u);
+    CHECK(m.dir == MOTOR_DIR_FWD);
+    CHECK(m.phase != MOTOR_PHASE_STOPPED);
+    CHECK(prev - m.step_hz <= MOTOR_ACCEL_HZ_PER_MS || m.step_hz >= prev);
+    prev = m.step_hz;
+  }
+  CHECK(m.step_hz == 1500u);
+  CHECK(m.fps_x100 == 600u);
+  CHECK(m.fps_set == 6u);
+
+  for (i = 0; i < 6000u && m.step_hz != MOTOR_MAX_STEP_HZ; i++) {
+    tick_live(&m, LINK_TRANSPORT_FAST_FWD, LINK_PANEL_TENSION, 24u);
+    CHECK(m.step_hz <= MOTOR_MAX_STEP_HZ);
+    CHECK(m.dir == MOTOR_DIR_FWD);
+  }
+  CHECK(m.step_hz == MOTOR_MAX_STEP_HZ);
+  CHECK(m.transport == LINK_TRANSPORT_FAST_FWD);
+  CHECK(m.fps_x100 == (uint16_t)((MOTOR_MAX_STEP_HZ * 100u) / PULSES_PER_FRAME));
+  tick_live(&m, LINK_TRANSPORT_FAST_FWD, LINK_PANEL_TENSION, 24u);
+  CHECK(m.step_hz == MOTOR_MAX_STEP_HZ);
+
+  for (i = 0; i < 5000u && m.step_hz != 18000u; i++) {
+    tick_live(&m, LINK_TRANSPORT_FAST_FWD, LINK_PANEL_TENSION, 18u);
+  }
+  CHECK(m.fps_set == 18u);
+  CHECK(m.step_hz == 18000u);
+}
+
+static void test_direction_reversal(void)
+{
+  panel_motor_t m;
+  uint32_t i;
+  uint32_t prev_hz;
+  motor_dir_t prev_dir;
+  uint8_t prev_pulses;
+  int saw_zero;
+  int climbed;
+
+  panel_motor_init(&m);
+  make_taut(&m);
+  for (i = 0; i < 200u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.dir == MOTOR_DIR_FWD);
+  CHECK(m.step_hz >= 1000u);
+  CHECK(m.pulses_enabled == 1u);
+
+  prev_hz = m.step_hz;
+  prev_dir = m.dir;
+  prev_pulses = m.pulses_enabled;
+  saw_zero = 0;
+  climbed = 0;
+  for (i = 0; i < 4000u; i++) {
+    uint32_t delta;
+    tick_live(&m, LINK_TRANSPORT_PLAY_REV, LINK_PANEL_TENSION, 24u);
+    if (m.dir != prev_dir) {
+      CHECK(prev_pulses == 0u);
+      CHECK(m.pulses_enabled == 0u);
+      CHECK(m.step_hz == 0u);
+      CHECK(saw_zero == 1);
+    }
+    if (m.pulses_enabled) {
+      CHECK(m.step_hz > 0u);
+    } else {
+      CHECK(m.step_hz == 0u);
+    }
+    delta = (m.step_hz > prev_hz) ? (m.step_hz - prev_hz) : (prev_hz - m.step_hz);
+    CHECK(delta <= MOTOR_ACCEL_HZ_PER_MS);
+
+    if (!saw_zero) {
+      CHECK(m.dir == MOTOR_DIR_FWD);
+      CHECK(m.step_hz <= prev_hz);
+      if (m.step_hz == 0u) {
+        saw_zero = 1;
+      }
+    } else if (m.dir == MOTOR_DIR_REV && m.step_hz > prev_hz) {
+      climbed = 1;
+    }
+    prev_hz = m.step_hz;
+    prev_dir = m.dir;
+    prev_pulses = m.pulses_enabled;
+    if (m.dir == MOTOR_DIR_REV && m.step_hz == 6000u) {
+      break;
+    }
+  }
+  CHECK(saw_zero == 1);
+  CHECK(climbed == 1);
+  CHECK(m.dir == MOTOR_DIR_REV);
+  CHECK(m.transport == LINK_TRANSPORT_PLAY_REV);
+  CHECK(m.step_hz == 6000u);
+  CHECK(m.pulses_enabled == 1u);
+}
+
+static void test_step_exact_and_dedup(void)
+{
+  panel_motor_t m;
+  int32_t origin;
+  uint32_t i;
+  int32_t peak;
+  uint32_t prev;
+
+  panel_motor_init(&m);
+  make_taut(&m);
+  origin = m.pulse_pos;
+  send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+  send_step(&m, 1u, 1);
+  peak = 0;
+  prev = 0u;
+  for (i = 0; i < 20000u; i++) {
+    if ((i % 200u) == 0u) {
+      send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+    }
+    panel_motor_tick(&m, 0u, 0u);
+    if ((int32_t)m.step_hz > peak) {
+      peak = (int32_t)m.step_hz;
+    }
+    if (m.step_hz >= prev) {
+      CHECK(m.step_hz - prev <= MOTOR_ACCEL_HZ_PER_MS);
+    } else {
+      CHECK(prev - m.step_hz <= MOTOR_ACCEL_HZ_PER_MS);
+    }
+    prev = m.step_hz;
+    if (i > 2u && stopped_idle(&m)) {
+      break;
+    }
+  }
+  CHECK(m.pulse_pos - origin == (int32_t)PULSES_PER_FRAME);
+  CHECK(m.frame == 1);
+  CHECK(m.step_hz == 0u);
+  CHECK(m.pulses_enabled == 0u);
+  CHECK(m.transport == LINK_TRANSPORT_STOP);
+  CHECK(peak > 0);
+  CHECK(peak <= (int32_t)MOTOR_STEP_HZ);
+
+  send_step(&m, 1u, 1);
+  for (i = 0; i < 500u; i++) {
+    if ((i % 200u) == 0u) {
+      send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+    }
+    panel_motor_tick(&m, 0u, 0u);
+    CHECK(m.pulse_pos - origin == (int32_t)PULSES_PER_FRAME);
+    CHECK(m.step_hz == 0u);
+  }
+
+  send_step(&m, 2u, 10);
+  peak = 0;
+  for (i = 0; i < 40000u; i++) {
+    if ((i % 200u) == 0u) {
+      send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+    }
+    panel_motor_tick(&m, 0u, 0u);
+    if ((int32_t)m.step_hz > peak) {
+      peak = (int32_t)m.step_hz;
+    }
+    if (i > 2u && stopped_idle(&m)) {
+      break;
+    }
+  }
+  CHECK(m.pulse_pos - origin == (int32_t)(11u * PULSES_PER_FRAME));
+  CHECK(m.frame == 11);
+  CHECK(peak == (int32_t)MOTOR_STEP_HZ);
+
+  send_step(&m, 3u, 101);
+  send_step(&m, 3u, 1);
+  for (i = 0; i < 300u; i++) {
+    panel_motor_tick(&m, 0u, 0u);
+  }
+  CHECK(m.frame == 11);
+
+  send_step(&m, 0u, -2);
+  for (i = 0; i < 40000u; i++) {
+    if ((i % 200u) == 0u) {
+      send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+    }
+    panel_motor_tick(&m, 0u, 0u);
+    if (i > 2u && stopped_idle(&m)) {
+      break;
+    }
+  }
+  CHECK(m.pulse_pos - origin == (int32_t)(9u * PULSES_PER_FRAME));
+  CHECK(m.frame == 9);
+}
+
+static void test_step_while_moving(void)
+{
+  panel_motor_t m;
+  int32_t at_rest;
+  int saw_rest;
+  uint32_t i;
+
+  panel_motor_init(&m);
+  make_taut(&m);
+  for (i = 0; i < 300u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.step_hz > 500u);
+
+  /* STOP and STEP are drained together, the way the panel sends them. */
+  send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+  send_step(&m, 4u, 4);
+  at_rest = 0;
+  saw_rest = 0;
+  for (i = 0; i < 40000u; i++) {
+    if ((i % 200u) == 0u) {
+      send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+    }
+    panel_motor_tick(&m, 0u, 0u);
+    if (!saw_rest && m.phase == MOTOR_PHASE_STOPPED && m.step_hz == 0u && m.step_pending) {
+      at_rest = m.pulse_pos;
+      saw_rest = 1;
+    }
+    if (saw_rest && i > 2u && stopped_idle(&m)) {
+      break;
+    }
+  }
+  CHECK(saw_rest == 1);
+  CHECK(m.step_hz == 0u);
+  CHECK(m.transport == LINK_TRANSPORT_STOP);
+  CHECK(m.pulse_pos - at_rest == (int32_t)(4u * PULSES_PER_FRAME));
+}
+
+static void test_tension_preview_and_link_loss(void)
+{
+  panel_motor_t m;
+  uint32_t i;
+  uint32_t prev;
+  uint32_t before;
+  int32_t pos;
+  uint8_t unk_payload[1] = {0x5au};
+  uint8_t unk[8];
+  uint8_t unk_n;
+
+  panel_motor_init(&m);
+  send_state(&m, LINK_TRANSPORT_PLAY, 12, 250u, LINK_PANEL_TENSION, 24u);
+  for (i = 0; i < MOTOR_TENSION_MS - 1u; i++) {
+    if ((i % 200u) == 0u && i != 0u) {
+      send_state(&m, LINK_TRANSPORT_PLAY, 12, 250u, LINK_PANEL_TENSION, 24u);
+    }
+    panel_motor_tick(&m, 0u, 0u);
+    CHECK(m.tension_taut == 0u);
+    CHECK(m.step_hz == 0u);
+    CHECK((m.telem_flags & LINK_FLAG_TENSION) == 0u);
+  }
+  send_state(&m, LINK_TRANSPORT_PLAY, 12, 250u, LINK_PANEL_TENSION, 24u);
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.tension_taut == 1u);
+  CHECK((m.telem_flags & LINK_FLAG_TENSION) != 0u);
+  CHECK(m.framing == 12);
+  CHECK(m.exposure == 250u);
+
+  for (i = 0; i < 400u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.step_hz > 1000u);
+
+  prev = m.step_hz;
+  for (i = 0; i < 5000u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY,
+              (uint8_t)(LINK_PANEL_TENSION | LINK_PANEL_PREVIEW_LAMP), 24u);
+    CHECK(m.lamp == 1u);
+    CHECK((m.telem_flags & LINK_FLAG_PREVIEW) != 0u);
+    CHECK((m.telem_flags & LINK_FLAG_LIMIT) == 0u);
+    CHECK(m.step_hz <= prev);
+    if (prev > m.step_hz) {
+      CHECK(prev - m.step_hz <= MOTOR_ACCEL_HZ_PER_MS);
+    }
+    prev = m.step_hz;
+    if (m.step_hz == 0u && m.phase == MOTOR_PHASE_STOPPED) {
+      break;
+    }
+  }
+  CHECK(m.step_hz == 0u);
+  CHECK(m.pulses_enabled == 0u);
+  CHECK(m.tension_taut == 1u);
+
+  pos = m.pulse_pos;
+  send_step(&m, 9u, 5);
+  for (i = 0; i < 400u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY,
+              (uint8_t)(LINK_PANEL_TENSION | LINK_PANEL_PREVIEW_LAMP), 24u);
+    CHECK(m.step_hz == 0u);
+    CHECK(m.pulse_pos == pos);
+  }
+
+  send_state(&m, LINK_TRANSPORT_PLAY, 0, 500u, 0u, 24u);
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.tension_taut == 0u);
+  CHECK(m.tension_req == 0u);
+  CHECK((m.telem_flags & LINK_FLAG_TENSION) == 0u);
+
+  make_taut(&m);
+  for (i = 0; i < 300u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.step_hz > 500u);
+  send_state(&m, LINK_TRANSPORT_PLAY, 0, 500u, LINK_PANEL_TENSION, 24u);
+  for (i = 0; i < LINK_LOSS_MS - 1u; i++) {
+    panel_motor_tick(&m, 0u, 0u);
+    CHECK(m.link_alive == 1u);
+    CHECK(m.tension_taut == 1u);
+  }
+  before = m.step_hz;
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.link_alive == 0u);
+  CHECK(m.tension_taut == 0u);
+  CHECK(m.step_hz < before);
+  CHECK(before - m.step_hz <= MOTOR_ACCEL_HZ_PER_MS);
+
+  /* Unknown frames do not refresh the watchdog. */
+  panel_motor_init(&m);
+  send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+  unk_n = link_frame_encode(0x55u, unk_payload, 1u, unk, (uint8_t)sizeof unk);
+  CHECK(unk_n > 0u);
+  for (i = 0; i < LINK_LOSS_MS; i++) {
+    feed(&m, unk, unk_n);
+    panel_motor_tick(&m, 0u, 0u);
+    if (i + 1u < LINK_LOSS_MS) {
+      CHECK(m.link_alive == 1u);
+    }
+  }
+  CHECK(m.link_alive == 0u);
+  CHECK(m.tension_taut == 0u);
+}
+
+static void test_alarm_and_button(void)
+{
+  panel_motor_t m;
+  uint32_t i;
+  uint32_t before;
+
+  panel_motor_init(&m);
+  panel_motor_tick(&m, 0u, 1u);
+  CHECK(m.fault_latched == 1u);
+  CHECK(m.phase == MOTOR_PHASE_STOPPED);
+  CHECK(m.step_hz == 0u);
+  CHECK(m.pulses_enabled == 0u);
+
+  for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
+    panel_motor_tick(&m, 0u, 0u);
+  }
+  for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
+    panel_motor_tick(&m, 1u, 0u);
+  }
+  CHECK(m.fault_latched == 0u);
+  CHECK(m.step_hz == 0u);
+
+  make_taut(&m);
+  CHECK(m.fault_latched == 0u);
+  for (i = 0; i < 250u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.step_hz > 500u);
+  before = m.step_hz;
+
+  send_state(&m, LINK_TRANSPORT_PLAY, 0, 500u, LINK_PANEL_TENSION, 24u);
+  panel_motor_tick(&m, 0u, 1u);
+  CHECK(m.fault_latched == 1u);
+  CHECK(m.step_hz == 0u);
+  CHECK(m.pulses_enabled == 0u);
+  CHECK(m.phase == MOTOR_PHASE_STOPPED);
+  CHECK(m.step_hz + MOTOR_ACCEL_HZ_PER_MS < before);
+
+  for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
+    panel_motor_tick(&m, 1u, 1u);
+  }
+  CHECK(m.fault_latched == 1u);
+
+  for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
+    panel_motor_tick(&m, 0u, 0u);
+  }
+  CHECK(m.fault_latched == 1u);
+  CHECK(m.alarm == 0u);
+
+  for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
+    panel_motor_tick(&m, 1u, 0u);
+  }
+  CHECK(m.fault_latched == 0u);
+  CHECK(m.step_hz == 0u);
+  CHECK(m.pulses_enabled == 0u);
+
+  for (i = 0; i < 200u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+    CHECK(m.step_hz == 0u);
+    CHECK(m.pulses_enabled == 0u);
+    CHECK(m.fault_latched == 0u);
+  }
+
+  tick_live(&m, LINK_TRANSPORT_STOP, LINK_PANEL_TENSION, 24u);
+  CHECK(m.local_hold == 0u);
+  CHECK(m.step_hz == 0u);
+  for (i = 0; i < 300u && m.step_hz == 0u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.step_hz > 0u);
+
+  /* B1 while the panel still says PLAY ramps to a stop and holds. */
+  for (i = 0; i < 400u && m.step_hz < 500u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.step_hz >= 500u);
+  for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
+    panel_motor_tick(&m, 0u, 0u);
+  }
+  for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
+    send_state(&m, LINK_TRANSPORT_PLAY, 0, 500u, LINK_PANEL_TENSION, 24u);
+    panel_motor_tick(&m, 1u, 0u);
+  }
+  CHECK(m.local_hold == 1u);
+  for (i = 0; i < 4000u && m.step_hz > 0u; i++) {
+    uint32_t prev_hz = m.step_hz;
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+    CHECK(m.step_hz <= prev_hz);
+  }
+  CHECK(m.step_hz == 0u);
+  for (i = 0; i < 100u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+    CHECK(m.step_hz == 0u);
+  }
+}
+
+static void test_telemetry(void)
+{
+  panel_motor_t m;
+  uint8_t frame[20];
+  uint8_t n;
+  uint8_t crc;
+  unsigned i;
+  /* version 1, PLAY, MOTOR, frame 10, 24.00 fps — crc 0xD2 over the body. */
+  static const uint8_t expect[] = {
+      0xa5u, 0x80u, 0x0au, 0x01u, 0x02u, 0x01u, 0x00u,
+      0x0au, 0x00u, 0x00u, 0x00u, 0x60u, 0x09u, 0xd2u};
+
+  panel_motor_init(&m);
+  m.transport = LINK_TRANSPORT_PLAY;
+  m.telem_flags = LINK_FLAG_MOTOR;
+  m.frame = 10;
+  m.fps_x100 = 2400u;
+  n = panel_motor_encode_telemetry(&m, frame, (uint8_t)sizeof frame);
+  CHECK(n == sizeof expect);
+  CHECK(memcmp(frame, expect, sizeof expect) == 0);
+  crc = 0u;
+  for (i = 1; i < n - 1u; i++) {
+    crc = crc8(crc, frame[i]);
+  }
+  CHECK(crc == frame[n - 1u]);
+
+  make_taut(&m);
+  send_state(&m, LINK_TRANSPORT_STOP, 40, 10u, LINK_PANEL_TENSION, 24u);
+  send_step(&m, 1u, -1);
+  for (i = 0; i < 20000u; i++) {
+    if ((i % 200u) == 0u) {
+      send_state(&m, LINK_TRANSPORT_STOP, 40, 10u, LINK_PANEL_TENSION, 24u);
+    }
+    panel_motor_tick(&m, 0u, 0u);
+    if (i > 2u && stopped_idle(&m)) {
+      break;
+    }
+  }
+  CHECK(m.frame == -1);
+  CHECK(m.pulse_pos == -(int32_t)PULSES_PER_FRAME);
+  n = panel_motor_encode_telemetry(&m, frame, (uint8_t)sizeof frame);
+  CHECK(n == 14u);
+  CHECK(frame[0] == LINK_SOF);
+  CHECK(frame[1] == LINK_TELEMETRY);
+  CHECK(frame[2] == 10u);
+  CHECK(frame[3] == (uint8_t)LINK_PROTOCOL_VERSION);
+  CHECK(frame[4] == LINK_TRANSPORT_STOP);
+  CHECK(frame[5] == (uint8_t)LINK_FLAG_TENSION);
+  CHECK(frame[6] == 0u);
+  CHECK(frame[7] == 0xffu && frame[8] == 0xffu && frame[9] == 0xffu && frame[10] == 0xffu);
+  CHECK(frame[11] == 0u && frame[12] == 0u);
+  crc = 0u;
+  for (i = 1; i < n - 1u; i++) {
+    crc = link_crc8(crc, frame[i]);
+  }
+  CHECK(crc == frame[n - 1u]);
+  CHECK((m.telem_flags & LINK_FLAG_LIMIT) == 0u);
+  CHECK(m.framing == 40);
+}
+
+static void test_pwm_timing(void)
+{
+  motor_pwm_timing_t t;
+  uint32_t clk = MOTOR_TIMCLK_HZ;
+  uint64_t period_us;
+  uint64_t pulse_us;
+
+  CHECK(motor_pwm_timing(clk, 0u, 10u, &t) != 0);
+  CHECK(motor_pwm_timing(clk, 2000u, 10u, 0) != 0);
+  CHECK(motor_pwm_timing(0u, 2000u, 10u, &t) != 0);
+
+  CHECK(motor_pwm_timing(clk, 1500u, 10u, &t) == 0);
+  CHECK(t.period_ticks == clk / 1500u);
+  CHECK(((uint64_t)t.pulse_ticks * 1000000ull) / clk >= 10u);
+
+  CHECK(motor_pwm_timing(clk, 6000u, 10u, &t) == 0);
+  CHECK(t.period_ticks == clk / 6000u);
+  pulse_us = ((uint64_t)t.pulse_ticks * 1000000ull) / clk;
+  period_us = ((uint64_t)t.period_ticks * 1000000ull) / clk;
+  CHECK(pulse_us >= 10u);
+  CHECK(period_us >= 166u && period_us <= 167u);
+
+  CHECK(motor_pwm_timing(clk, 24000u, 10u, &t) == 0);
+  CHECK(t.period_ticks == clk / 24000u);
+  CHECK(((uint64_t)t.pulse_ticks * 1000000ull) / clk >= 10u);
+  CHECK(motor_pwm_timing(clk, 80000u, 10u, &t) != 0);
+}
+
+int main(void)
+{
+  test_crc_and_parser();
+  test_boot_stays_stopped();
+  test_panel_state_and_speeds();
+  test_direction_reversal();
+  test_step_exact_and_dedup();
+  test_step_while_moving();
+  test_tension_preview_and_link_loss();
+  test_alarm_and_button();
+  test_telemetry();
+  test_pwm_timing();
+
+  if (failures != 0) {
+    fprintf(stderr, "%d check(s) failed\n", failures);
+    return 1;
+  }
+  printf("motor-767 host tests passed\n");
+  return 0;
+}
