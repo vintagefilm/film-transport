@@ -1,5 +1,5 @@
 #include "console.h"
-#include "gate_encoder.h"
+#include "encoder_quad.h"
 #include "main.h"
 
 #include <stdio.h>
@@ -18,9 +18,10 @@ static volatile uint16_t rx_tail;
 static char line[LINE_MAX];
 static uint8_t line_n;
 static uint8_t streaming;
+static uint8_t stream_sel; /* 0 = all, 1..3 = one encoder */
 static uint8_t stream_drop;
 static uint32_t stream_last_ms;
-static uint8_t tx_buf[160];
+static uint8_t tx_buf[192];
 
 static void console_write(const char *text, uint16_t len)
 {
@@ -38,8 +39,8 @@ static void console_write(const char *text, uint16_t len)
       return;
     }
   }
-  /* 115200 8N1 is about 11.5 bytes/ms. Help is ~544 bytes (~47 ms).
-   * A 40 ms cap truncated that reply around byte 464. */
+  /* 115200 8N1 is about 11.5 bytes/ms. Keep the timeout generous so
+   * multi-line help and a 3-encoder dump never truncate. */
   (void)HAL_UART_Transmit(&huart3, (uint8_t *)text, len,
                           ((uint32_t)len / 8U) + 50U);
 }
@@ -53,40 +54,68 @@ static void console_help(void)
 {
   console_puts(
       "\r\nUSART3 bench commands (115200 8N1):\r\n"
-      "  help              this list\r\n"
-      "  enc               one-shot pos, raw_cnt, z_count, counts_per_rev, rpm\r\n"
-      "  enc stream        live encoder print at 8 Hz (enc watch is the same)\r\n"
-      "  enc watch         same as enc stream\r\n"
-      "  enc stop          stop the live print\r\n"
-      "  enc zero          set pos and z_count to 0\r\n"
+      "  help                 this list\r\n"
+      "  enc                  all three encoders\r\n"
+      "  enc 1|2|3            one encoder: pos, raw_cnt, z_count,\r\n"
+      "                       last_z_pos, counts_per_rev, rpm\r\n"
+      "  enc stream           live print of all three at 8 Hz\r\n"
+      "  enc stream 1|2|3     live print of one encoder\r\n"
+      "  enc watch            same as enc stream\r\n"
+      "  enc stop             stop the live print\r\n"
+      "  enc zero             zero all three encoders\r\n"
+      "  enc zero 1|2|3       zero one encoder\r\n"
       "While streaming, any key stops the live print.\r\n"
-      "One shaft turn of the Gate Counter Encoder is +/-10000 counts.\r\n"
-      "The first Z pulse after boot or enc zero only latches; the next Z\r\n"
-      "fills counts_per_rev.\r\n");
+      "ENC1 (gate) is the Gate Counter Encoder. ENC2 (dancer1) and\r\n"
+      "ENC3 (dancer2) are the dancer encoders. One shaft turn is\r\n"
+      "+/-10000 counts. The first Z after boot or enc zero only\r\n"
+      "latches; the next Z fills counts_per_rev. Z edges closer than\r\n"
+      "500 counts are treated as ringing.\r\n");
 }
 
-static void console_print_enc(void)
+static uint8_t parse_index(const char *text)
 {
-  int32_t pos = gate_encoder_pos();
-  uint16_t raw = gate_encoder_raw_cnt();
-  uint32_t z_count = gate_encoder_z_count();
-  int32_t cpr = gate_encoder_counts_per_rev();
-  int32_t rpm = gate_encoder_rpm_x100();
+  if (text[0] >= '1' && text[0] <= '3' && text[1] == '\0') {
+    return (uint8_t)(text[0] - '0');
+  }
+  return 0xFFu;
+}
+
+static void console_print_one(uint8_t index)
+{
+  int32_t pos = encoder_quad_pos(index);
+  uint16_t raw = encoder_quad_raw_cnt(index);
+  uint32_t z_count = encoder_quad_z_count(index);
+  int32_t cpr = encoder_quad_counts_per_rev(index);
+  int32_t rpm = encoder_quad_rpm_x100(index);
   int32_t rpm_abs = (rpm < 0) ? -rpm : rpm;
   int n;
 
   n = snprintf((char *)tx_buf, sizeof tx_buf,
-               "ENC pos=%ld raw_cnt=%u z_count=%lu last_z_pos=%ld counts_per_rev=%ld rpm=%s%ld.%02ld\r\n",
+               "%s pos=%ld raw_cnt=%u z_count=%lu last_z_pos=%ld counts_per_rev=%ld rpm=%s%ld.%02ld\r\n",
+               encoder_quad_label(index),
                (long)pos,
                (unsigned)raw,
                (unsigned long)z_count,
-               (long)gate_encoder_last_z_pos(),
+               (long)encoder_quad_last_z_pos(index),
                (long)cpr,
                (rpm < 0) ? "-" : "",
                (long)(rpm_abs / 100),
                (long)(rpm_abs % 100));
   if (n > 0) {
     console_write((char *)tx_buf, (uint16_t)n);
+  }
+}
+
+static void console_print_sel(uint8_t sel)
+{
+  uint8_t i;
+
+  if (sel >= 1u && sel <= ENCODER_QUAD_COUNT) {
+    console_print_one(sel);
+    return;
+  }
+  for (i = 1u; i <= ENCODER_QUAD_COUNT; i++) {
+    console_print_one(i);
   }
 }
 
@@ -105,9 +134,28 @@ static int token_eq(const char *a, const char *b)
   return strcmp(a, b) == 0;
 }
 
+static void split_arg(char *arg, char **first, char **second)
+{
+  *first = arg;
+  *second = arg;
+  while (**second != '\0' && **second != ' ' && **second != '\t') {
+    (*second)++;
+  }
+  if (**second != '\0') {
+    **second = '\0';
+    (*second)++;
+    while (**second == ' ' || **second == '\t') {
+      (*second)++;
+    }
+  }
+}
+
 static void console_exec(char *cmd)
 {
   char *arg;
+  char *verb;
+  char *which;
+  uint8_t index;
 
   while (*cmd == ' ' || *cmd == '\t') {
     cmd++;
@@ -139,17 +187,35 @@ static void console_exec(char *cmd)
   }
 
   if (*arg == '\0') {
-    console_print_enc();
+    console_print_sel(0u);
     return;
   }
-  if (token_eq(arg, "stream") || token_eq(arg, "watch")) {
+
+  split_arg(arg, &verb, &which);
+
+  index = parse_index(verb);
+  if (index != 0xFFu && *which == '\0') {
+    console_print_one(index);
+    return;
+  }
+
+  if (token_eq(verb, "stream") || token_eq(verb, "watch")) {
+    stream_sel = 0u;
+    if (*which != '\0') {
+      index = parse_index(which);
+      if (index == 0xFFu) {
+        console_puts("usage: enc stream | enc stream 1|2|3\r\n");
+        return;
+      }
+      stream_sel = index;
+    }
     streaming = 1u;
     stream_drop = 0u;
     stream_last_ms = HAL_GetTick() - STREAM_MS;
     console_puts("enc stream 8 Hz. any key or enc stop to halt\r\n");
     return;
   }
-  if (token_eq(arg, "stop")) {
+  if (token_eq(verb, "stop")) {
     if (streaming) {
       console_stop_stream();
     } else {
@@ -157,14 +223,22 @@ static void console_exec(char *cmd)
     }
     return;
   }
-  if (token_eq(arg, "zero")) {
-    gate_encoder_zero();
+  if (token_eq(verb, "zero")) {
+    index = 0u;
+    if (*which != '\0') {
+      index = parse_index(which);
+      if (index == 0xFFu) {
+        console_puts("usage: enc zero | enc zero 1|2|3\r\n");
+        return;
+      }
+    }
+    encoder_quad_zero(index);
     console_puts("enc zeroed\r\n");
-    console_print_enc();
+    console_print_sel(index);
     return;
   }
 
-  console_puts("usage: enc | enc stream | enc watch | enc stop | enc zero\r\n");
+  console_puts("usage: enc | enc 1|2|3 | enc stream | enc stop | enc zero\r\n");
 }
 
 static void rx_push(uint8_t byte)
@@ -196,6 +270,7 @@ void console_init(void)
   rx_tail = 0u;
   line_n = 0u;
   streaming = 0u;
+  stream_sel = 0u;
   stream_drop = 0u;
   console_rx_rearm();
   console_puts("console: help | enc | enc stream | enc stop | enc zero\r\n");
@@ -252,5 +327,5 @@ void console_poll(void)
     return;
   }
   stream_last_ms = now;
-  console_print_enc();
+  console_print_sel(stream_sel);
 }

@@ -73,6 +73,10 @@ void TIM1_UP_TIM10_IRQHandler(void)
 
 void EXTI15_10_IRQHandler(void)
 {
+  /* PD11 EXTI11, PD14 EXTI14 and PB15 EXTI15 share this vector.
+   * Each HAL call checks and clears only its own pending bit. */
+  HAL_GPIO_EXTI_IRQHandler(ENC2_Z_Pin);
   HAL_GPIO_EXTI_IRQHandler(ENC1_Z_Pin);
+  HAL_GPIO_EXTI_IRQHandler(ENC3_Z_Pin);
 }
 /* USER CODE END 1 */

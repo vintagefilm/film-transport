@@ -30,22 +30,45 @@ void HAL_TIM_Encoder_MspInit(TIM_HandleTypeDef *htim)
 {
   GPIO_InitTypeDef gpio = {0};
 
-  if (htim->Instance != TIM3) {
-    return;
-  }
-
-  __HAL_RCC_TIM3_CLK_ENABLE();
-  __HAL_RCC_GPIOB_CLK_ENABLE();
-
-  /* Gate Counter Encoder A/B: PB4 TIM3_CH1, PB5 TIM3_CH2, AF2.
-   * CN7-19 and CN7-13. Push-pull 5 V line driver, pins are FT, no pull.
-   * PA6/PA7 are not used. */
-  gpio.Pin = ENC1_A_Pin | ENC1_B_Pin;
   gpio.Mode = GPIO_MODE_AF_PP;
   gpio.Pull = GPIO_NOPULL;
   gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
-  gpio.Alternate = GPIO_AF2_TIM3;
-  HAL_GPIO_Init(GPIOB, &gpio);
+
+  if (htim->Instance == TIM3) {
+    __HAL_RCC_TIM3_CLK_ENABLE();
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+
+    /* Gate Counter Encoder A/B: PB4 TIM3_CH1, PB5 TIM3_CH2, AF2.
+     * CN7-19 and CN7-13. Push-pull 5 V line driver, pins are FT, no pull.
+     * PA6/PA7 are not used. */
+    gpio.Pin = ENC1_A_Pin | ENC1_B_Pin;
+    gpio.Alternate = GPIO_AF2_TIM3;
+    HAL_GPIO_Init(GPIOB, &gpio);
+    return;
+  }
+
+  if (htim->Instance == TIM4) {
+    __HAL_RCC_TIM4_CLK_ENABLE();
+    __HAL_RCC_GPIOD_CLK_ENABLE();
+
+    /* Dancer 1 A/B: PD12 TIM4_CH1, PD13 TIM4_CH2, AF2.
+     * CN10-21 and CN10-19. */
+    gpio.Pin = ENC2_A_Pin | ENC2_B_Pin;
+    gpio.Alternate = GPIO_AF2_TIM4;
+    HAL_GPIO_Init(GPIOD, &gpio);
+    return;
+  }
+
+  if (htim->Instance == TIM8) {
+    __HAL_RCC_TIM8_CLK_ENABLE();
+    __HAL_RCC_GPIOC_CLK_ENABLE();
+
+    /* Dancer 2 A/B: PC6 TIM8_CH1, PC7 TIM8_CH2, AF3.
+     * CN7-1 and CN7-11. AF3 keeps TIM3 on PB4/PB5. */
+    gpio.Pin = ENC3_A_Pin | ENC3_B_Pin;
+    gpio.Alternate = GPIO_AF3_TIM8;
+    HAL_GPIO_Init(GPIOC, &gpio);
+  }
 }
 
 void HAL_UART_MspInit(UART_HandleTypeDef *huart)

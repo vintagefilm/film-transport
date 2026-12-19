@@ -83,22 +83,22 @@ panel Nucleo, TX and RX crossed:
 
 `USART3` stays the ST-LINK console. Do not put the panel on it.
 
-### Gate Counter Encoder (Encoder 1)
+### Quadrature encoders
 
-`CALT GHS38-06G2500BML5`, 2500 PPR, 10,000 counts/rev in 4× quadrature.
-`TIM3` Encoder Mode `TI12` on `PB4`/`PB5`. `JP6` stays ON. Do not use
-`PA6`/`PA7`.
+Three `CALT GHS38-06G2500BML5` encoders, 2500 PPR, 10,000 counts/rev
+in 4× quadrature (`TIM_ENCODERMODE_TI12`, filter 4). `JP6` stays ON.
+Do not use `PA6`/`PA7`. Three encoders need the external 5 V rail;
+USB cannot supply all three.
 
-| Signal | MCU | Nucleo | Encoder | GPIO |
-|---|---|---|---|---|
-| A | PB4 `TIM3_CH1` AF2 | CN7 pin 19 | Green | AF, no pull |
-| B | PB5 `TIM3_CH2` AF2 | CN7 pin 13 | White | AF, no pull |
-| Z | PD14 `EXTI14` rising | CN7 pin 16 | Yellow | input, no pull |
-| +5 V | — | CN8 pin 9 (single-encoder bench) | Red | |
-| GND | GND | CN7 pin 8 | Black | |
+| Encoder | A | B | Z |
+|---|---|---|---|
+| ENC1 Gate Counter, `TIM3` | PB4 `TIM3_CH1` AF2, CN7-19 | PB5 `TIM3_CH2` AF2, CN7-13 | PD14 `EXTI14`, CN7-16 |
+| ENC2 Dancer 1, `TIM4` | PD12 `TIM4_CH1` AF2, CN10-21 | PD13 `TIM4_CH2` AF2, CN10-19 | PD11 `EXTI11`, CN10-23 |
+| ENC3 Dancer 2, `TIM8` | PC6 `TIM8_CH1` AF3, CN7-1 | PC7 `TIM8_CH2` AF3, CN7-11 | PB15 `EXTI15`, CN7-3 |
 
 `A-` / `B-` / `Z-` stay heat-shrunk. The BML5 outputs are push-pull
-5 V; `PB4`, `PB5` and `PD14` are 5 V tolerant.
+5 V; these pins are 5 V tolerant. Z inputs are rising-edge, no pull.
+`PD11`, `PD14` and `PB15` share `EXTI15_10`.
 
 On-board only:
 
@@ -111,7 +111,7 @@ On-board only:
 | ST-LINK VCP | PD8 TX, PD9 RX (`USART3`, AF7) | 115200 8N1 |
 
 The console prints one status line about four times a second.
-Type `help` for the Gate Counter Encoder bench commands.
+Type `help` for the three-encoder bench commands.
 
 ```
 LINK PLAY     dir=FWD hz= 6000 rpm= 90.00 frame=12 tension=1 lamp=0 alm=0 fault=0
@@ -226,10 +226,10 @@ The firmware does not read the switches.
 | `motion/gate_z.c` | Z-index latch and 500-count ringing blanking. No HAL. |
 | `Core/Src/panel_link.c` | UART4 ring, `HAL_UART_Receive_IT`, error rearm, telemetry TX. |
 | `Core/Src/motor_hw.c` | TIM1 pulse count and STEP budget, the open-drain pins, LEDs, the 4 Hz log. |
-| `Core/Src/gate_encoder.c` | TIM3 32-bit unwrap, Z-index revolution count, `EXTI15_10`. |
-| `Core/Src/console.c` | USART3 bench commands for Encoder 1. |
+| `Core/Src/encoder_quad.c` | TIM3/TIM4/TIM8 32-bit unwrap, Z-index count, `EXTI15_10`. |
+| `Core/Src/console.c` | USART3 bench commands for the three encoders. |
 | `Core/Src/main.c` | Clock (HSE bypass, 216 MHz, overdrive), 1 ms loop. |
-| `Core/Src/stm32f7xx_hal_msp.c` | USART3, UART4 and TIM3 clocks, pins, `UART4_IRQn`. |
+| `Core/Src/stm32f7xx_hal_msp.c` | USART3, UART4, TIM3, TIM4 and TIM8 clocks and pins. |
 | `test/` | Host build of `motion/` (`make test`). |
 
 Forward leaves the DIR opto off (pin released). Reverse sinks DIR.
@@ -244,25 +244,28 @@ what framing −500..+500 means in steps, and a real LIMIT input.
 `BENCH_SIM_TENSION` in `motion/panel_motor.h` is the switch for the
 simulated taut delay.
 
-## Gate Counter Encoder bench commands
+## Encoder bench commands
 
 USART3, 115200 8N1. These commands do not go out on UART4.
 
 | Command | What it prints |
 |---|---|
 | `help` | command list |
-| `enc` | one line: `pos`, `raw_cnt`, `z_count`, `last_z_pos`, `counts_per_rev`, `rpm` |
-| `enc stream` or `enc watch` | the same line at 8 Hz while you turn the shaft |
+| `enc` | all three encoders: `ENC1 (gate)`, `ENC2 (dancer1)`, `ENC3 (dancer2)` |
+| `enc 1` / `enc 2` / `enc 3` | one encoder: `pos`, `raw_cnt`, `z_count`, `last_z_pos`, `counts_per_rev`, `rpm` |
+| `enc stream` or `enc watch` | all three at 8 Hz |
+| `enc stream 1` / `2` / `3` | one encoder at 8 Hz |
 | `enc stop` | stop the live print. Any key also stops it |
-| `enc zero` | set `pos` and `z_count` to 0 |
+| `enc zero` | set `pos` and `z_count` to 0 on all three |
+| `enc zero 1` / `2` / `3` | zero one encoder |
 
 `pos` is the unwrapped signed 32-bit count. `raw_cnt` is the 16-bit
-`TIM3` counter. One full shaft turn is `±10000` counts. The first Z
+timer counter. One full shaft turn is `±10000` counts. The first Z
 pulse after boot or `enc zero` only latches `last_z_pos`; the next Z
-fills `counts_per_rev`. After a latched Z, further `EXTI14` edges
-closer than `GATE_ENC_Z_MIN_COUNTS` (500) are treated as ringing and
-ignored. While `enc stream` is running, the 4 Hz motor
-status line pauses so the two printers do not mix.
+fills `counts_per_rev`. After a latched Z, further index edges closer
+than `GATE_ENC_Z_MIN_COUNTS` (500) are treated as ringing and ignored.
+While `enc stream` is running, the 4 Hz motor status line pauses so
+the two printers do not mix.
 
 ## Bench notes
 
