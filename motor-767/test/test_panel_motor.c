@@ -229,6 +229,23 @@ static void test_boot_stays_stopped(void)
   uint32_t i;
 
   panel_motor_init(&m);
+  CHECK(m.link_hold == 1u);
+  m.pulse_pos = -100;
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.frame == -1);
+  m.pulse_pos = -250;
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.frame == -1);
+  m.pulse_pos = -251;
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.frame == -2);
+  m.pulse_pos = 249;
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.frame == 0);
+  m.pulse_pos = 250;
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.frame == 1);
+  panel_motor_init(&m);
   CHECK(m.phase == MOTOR_PHASE_STOPPED);
   CHECK(m.step_hz == 0u);
   CHECK(m.pulses_enabled == 0u);
@@ -285,7 +302,7 @@ static void test_panel_state_and_speeds(void)
     uint32_t delta;
     tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
     delta = (m.step_hz > prev) ? (m.step_hz - prev) : (prev - m.step_hz);
-    CHECK(delta <= MOTOR_ACCEL_HZ_PER_MS);
+    CHECK(delta <= MOTOR_MIN_STEP_HZ);
     CHECK(m.step_hz >= prev);
     CHECK(m.dir == MOTOR_DIR_FWD);
     if (m.step_hz > 0u) {
@@ -308,7 +325,7 @@ static void test_panel_state_and_speeds(void)
     tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 6u);
     CHECK(m.dir == MOTOR_DIR_FWD);
     CHECK(m.phase != MOTOR_PHASE_STOPPED);
-    CHECK(prev - m.step_hz <= MOTOR_ACCEL_HZ_PER_MS || m.step_hz >= prev);
+    CHECK(prev - m.step_hz <= MOTOR_MIN_STEP_HZ || m.step_hz >= prev);
     prev = m.step_hz;
   }
   CHECK(m.step_hz == 1500u);
@@ -372,7 +389,7 @@ static void test_direction_reversal(void)
       CHECK(m.step_hz == 0u);
     }
     delta = (m.step_hz > prev_hz) ? (m.step_hz - prev_hz) : (prev_hz - m.step_hz);
-    CHECK(delta <= MOTOR_ACCEL_HZ_PER_MS);
+    CHECK(delta <= MOTOR_MIN_STEP_HZ);
 
     if (!saw_zero) {
       CHECK(m.dir == MOTOR_DIR_FWD);
@@ -411,6 +428,7 @@ static void test_step_exact_and_dedup(void)
   origin = m.pulse_pos;
   send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
   send_step(&m, 1u, 1);
+  send_step(&m, 1u, 1);
   peak = 0;
   prev = 0u;
   for (i = 0; i < 20000u; i++) {
@@ -422,9 +440,9 @@ static void test_step_exact_and_dedup(void)
       peak = (int32_t)m.step_hz;
     }
     if (m.step_hz >= prev) {
-      CHECK(m.step_hz - prev <= MOTOR_ACCEL_HZ_PER_MS);
+      CHECK(m.step_hz - prev <= MOTOR_MIN_STEP_HZ);
     } else {
-      CHECK(prev - m.step_hz <= MOTOR_ACCEL_HZ_PER_MS);
+      CHECK(prev - m.step_hz <= MOTOR_MIN_STEP_HZ);
     }
     prev = m.step_hz;
     if (i > 2u && stopped_idle(&m)) {
@@ -438,16 +456,6 @@ static void test_step_exact_and_dedup(void)
   CHECK(m.transport == LINK_TRANSPORT_STOP);
   CHECK(peak > 0);
   CHECK(peak <= (int32_t)MOTOR_STEP_HZ);
-
-  send_step(&m, 1u, 1);
-  for (i = 0; i < 500u; i++) {
-    if ((i % 200u) == 0u) {
-      send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
-    }
-    panel_motor_tick(&m, 0u, 0u);
-    CHECK(m.pulse_pos - origin == (int32_t)PULSES_PER_FRAME);
-    CHECK(m.step_hz == 0u);
-  }
 
   send_step(&m, 2u, 10);
   peak = 0;
@@ -552,6 +560,7 @@ static void test_tension_preview_and_link_loss(void)
   panel_motor_tick(&m, 0u, 0u);
   CHECK(m.tension_taut == 1u);
   CHECK((m.telem_flags & LINK_FLAG_TENSION) != 0u);
+  send_state(&m, LINK_TRANSPORT_STOP, 12, 250u, LINK_PANEL_TENSION, 24u);
   CHECK(m.framing == 12);
   CHECK(m.exposure == 250u);
 
@@ -569,7 +578,7 @@ static void test_tension_preview_and_link_loss(void)
     CHECK((m.telem_flags & LINK_FLAG_LIMIT) == 0u);
     CHECK(m.step_hz <= prev);
     if (prev > m.step_hz) {
-      CHECK(prev - m.step_hz <= MOTOR_ACCEL_HZ_PER_MS);
+      CHECK(prev - m.step_hz <= MOTOR_MIN_STEP_HZ);
     }
     prev = m.step_hz;
     if (m.step_hz == 0u && m.phase == MOTOR_PHASE_STOPPED) {
@@ -612,7 +621,7 @@ static void test_tension_preview_and_link_loss(void)
   CHECK(m.link_hold == 1u);
   CHECK(m.tension_taut == 0u);
   CHECK(m.step_hz < before);
-  CHECK(before - m.step_hz <= MOTOR_ACCEL_HZ_PER_MS);
+  CHECK(before - m.step_hz <= MOTOR_MIN_STEP_HZ);
 
   /* The same PLAY request after the link returns must not restart.
    * Only a STOP frame clears the latch; the next PLAY then runs. */
@@ -879,7 +888,7 @@ static void test_counter_reset(void)
   CHECK(m.pulse_pos == -(int32_t)PULSES_PER_FRAME);
   send_reset(&m, 1u);
   CHECK(m.frame == 0);
-  CHECK(m.pulse_pos == 0);
+  CHECK(m.pulse_pos == -(int32_t)PULSES_PER_FRAME);
   {
     uint8_t bad[8];
     uint8_t bn = link_frame_encode(LINK_COUNTER_RESET, short_body, 1u, bad, (uint8_t)sizeof bad);
@@ -888,28 +897,34 @@ static void test_counter_reset(void)
     feed(&m, bad, bn);
   }
   CHECK(m.frame == 0);
-  CHECK(m.pulse_pos == 0);
+  CHECK(m.pulse_pos == -(int32_t)PULSES_PER_FRAME);
 
   /* PLAY keeps running. The first copy of a seq zeroes the count; the
    * repeats, after more frames have accumulated, do not. */
-  for (i = 0; i < 2500u && m.frame < 2; i++) {
+  for (i = 0; i < 2500u && (m.frame < 2 || m.step_hz < 6000u); i++) {
     tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
   }
   CHECK(m.frame >= 2);
+  CHECK(m.step_hz == 6000u);
   CHECK(m.step_hz > 0u);
   CHECK(m.pulses_enabled == 1u);
   hz_at_reset = m.step_hz;
   phase_at_reset = m.phase;
   step_left_at_reset = m.step_left;
-  send_reset(&m, 7u);
-  CHECK(m.frame == 0);
-  CHECK(m.pulse_pos == 0);
-  CHECK(m.step_hz == hz_at_reset);
-  CHECK(m.phase == phase_at_reset);
-  CHECK(m.step_left == step_left_at_reset);
-  CHECK(m.pulses_enabled == 1u);
+  {
+    int32_t held = m.pulse_pos;
+    send_reset(&m, 7u);
+    send_reset(&m, 7u);
+    send_reset(&m, 7u);
+    CHECK(m.frame == 0);
+    CHECK(m.pulse_pos == held);
+    CHECK(m.step_hz == hz_at_reset);
+    CHECK(m.phase == phase_at_reset);
+    CHECK(m.step_left == step_left_at_reset);
+    CHECK(m.pulses_enabled == 1u);
+  }
 
-  for (i = 0; i < 2500u && m.frame < 1; i++) {
+  for (i = 0; i < 50u; i++) {
     tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
   }
   CHECK(m.frame >= 1);
@@ -918,15 +933,16 @@ static void test_counter_reset(void)
   send_reset(&m, 7u);
   send_reset(&m, 7u);
   CHECK(m.frame == frame_after);
-  CHECK(m.pulse_pos != 0);
   CHECK(m.step_hz > 0u);
   CHECK(m.phase == MOTOR_PHASE_MOVING);
 
-  /* A new seq zeroes again, still without stopping. */
+  for (i = 0; i < MOTOR_SEQ_DUP_MS; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.frame > frame_after);
   hz_at_reset = m.step_hz;
-  send_reset(&m, 8u);
+  send_reset(&m, 7u);
   CHECK(m.frame == 0);
-  CHECK(m.pulse_pos == 0);
   CHECK(m.step_hz == hz_at_reset);
   CHECK(m.pulses_enabled == 1u);
 
@@ -950,10 +966,13 @@ static void test_counter_reset(void)
   CHECK(m.step_left > 0u);
   step_left_at_reset = m.step_left;
   hz_at_reset = m.step_hz;
-  send_reset(&m, 9u);
-  CHECK(m.frame == 0);
-  CHECK(m.pulse_pos == 0);
-  CHECK(m.step_left == step_left_at_reset);
+  {
+    int32_t held = m.pulse_pos;
+    send_reset(&m, 9u);
+    CHECK(m.frame == 0);
+    CHECK(m.pulse_pos == held);
+    CHECK(m.step_left == step_left_at_reset);
+  }
   CHECK(m.step_hz == hz_at_reset);
   CHECK(m.step_active == 1u);
 }
@@ -969,6 +988,25 @@ static void test_panel_rx(void)
 
   panel_motor_init(&m);
   CHECK(m.panel_rx == 0u);
+  CHECK(m.link_hold == 1u);
+  {
+    uint8_t old[24];
+    uint8_t on = encode_state(old, (uint8_t)sizeof old, LINK_TRANSPORT_PLAY, 0, 500u,
+                              LINK_PANEL_TENSION, 24u);
+    CHECK(on == 12u);
+    old[3] = 2u;
+    {
+      uint8_t crc = 0u;
+      unsigned k;
+      for (k = 1; k < on - 1u; k++) {
+        crc = link_crc8(crc, old[k]);
+      }
+      old[on - 1u] = crc;
+    }
+    feed(&m, old, on);
+  }
+  CHECK(m.panel_rx == 0u);
+  CHECK(m.link_alive == 0u);
   send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, 0u, 24u);
   CHECK(m.panel_rx == 1u);
   send_state(&m, LINK_TRANSPORT_PLAY, 1, 500u, LINK_PANEL_TENSION, 24u);

@@ -30,6 +30,7 @@ HAL_SRCS = $(HAL)/Src/stm32f7xx_hal.c \
            $(HAL)/Src/stm32f7xx_hal_flash.c \
            $(HAL)/Src/stm32f7xx_hal_flash_ex.c \
            $(HAL)/Src/stm32f7xx_hal_gpio.c \
+           $(HAL)/Src/stm32f7xx_hal_iwdg.c \
            $(HAL)/Src/stm32f7xx_hal_pwr.c \
            $(HAL)/Src/stm32f7xx_hal_pwr_ex.c \
            $(HAL)/Src/stm32f7xx_hal_rcc.c \

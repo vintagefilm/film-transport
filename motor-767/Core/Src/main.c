@@ -50,11 +50,14 @@ int main(void)
   MX_USART3_UART_Init();
   MX_UART4_Init();
   MX_TIM1_Init();
+  __HAL_DBGMCU_FREEZE_TIM1();
+  __HAL_DBGMCU_FREEZE_IWDG();
 
   /* USER CODE BEGIN 2 */
   panel_motor_init(&motor);
   /* Boots stopped: TIM1 is not started, PE9 and PF13 are Hi-Z. */
   motor_hw_init();
+  motor_hw_watchdog_init();
   panel_link_start();
   last_ms = HAL_GetTick();
   /* USER CODE END 2 */
@@ -66,7 +69,9 @@ int main(void)
     uint8_t telem[16];
     uint8_t telem_n;
 
+    panel_link_poll();
     panel_link_drain(&motor);
+    motor_hw_watchdog_refresh();
 
     /* A log line is a few milliseconds. Catch up, but don't run away
      * if the debugger halted the core. */
@@ -80,8 +85,8 @@ int main(void)
       steps--;
       panel_motor_tick(&motor, motor_hw_button_down(), motor_hw_alarm_high());
       motor_hw_apply(&motor);
-      motor_hw_log(&motor, last_ms);
     }
+    motor_hw_log(&motor, now, panel_link_drops(), panel_link_errors());
     motor_hw_heartbeat(now, motor.link_alive);
 
     if (motor.telem_due) {

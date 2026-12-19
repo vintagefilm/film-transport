@@ -139,8 +139,9 @@ Scaling at 4000 pulses/rev, `PULSES_PER_FRAME` 250 (16 frames/rev):
 | FAST_FWD / FAST_REV | 4 × that rate (`FAST_WIND_MULTIPLIER`), capped at 24000 Hz (360 rpm). |
 | STEP | exactly `\|frames\| × 250` pulses at 1500 Hz, in the requested direction. |
 
-The rate ramps at 6 Hz per millisecond (24 fps play reaches speed in
-one second; fast wind takes four). Reversing always ramps to 0 Hz,
+The rate ramps at 6 Hz per millisecond from a 16 Hz floor (the 1 MHz
+step clock's slowest 16-bit period). 24 fps play reaches speed in about
+one second; fast wind takes four. Reversing always ramps to 0 Hz,
 stops TIM1, drives DIR, waits at least 1 ms (the drive only needs 5 µs)
 and then ramps up the other way. DIR never changes while pulses are running.
 
@@ -153,10 +154,12 @@ Bench rules (`BENCH_SIM_TENSION` is 1; there is no dancer input yet):
 3. Preview lamp on ramp-stops immediately and refuses play, fast wind
    and STEP.
 4. No valid `PANEL_STATE` for **1000 ms** (`LINK_LOSS_MS`) ramp-stops
-   and clears the simulated tension. The stop stays latched: when
-   `PANEL_STATE` returns, the old transport does not resume. The shaft
-   moves again only after a later frame whose transport is STOP (the
-   panel sends that after a link loss; the operator then presses play).
+   and clears the simulated tension. The stop stays latched, including
+   across a reset: when `PANEL_STATE` returns, the old transport does
+   not resume. The shaft moves again only after a later frame whose
+   transport is STOP (the panel sends that after a link loss; the
+   operator then presses play). Turning the preview lamp on, or
+   releasing tension, while the shaft is moving latches the same way.
    The tension timer starts again once the link is back.
 5. `PF14` high stops TIM1 on that tick (no ramp), latches `fault`, and
    lights LD3. B1 clears the latch only after `PF14` is low again, and

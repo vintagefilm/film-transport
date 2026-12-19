@@ -18,6 +18,13 @@ static uint8_t pwm_on;
 static uint16_t prog_psc;
 static uint16_t prog_arr;
 static uint16_t prog_ccr;
+static volatile uint32_t hw_pulses;
+static volatile uint32_t hw_budget;
+static volatile uint8_t hw_cut;
+static uint8_t budget_armed;
+static uint8_t log_busy;
+static uint8_t log_buf[180];
+static IWDG_HandleTypeDef hiwdg;
 
 static uint32_t timer_clock_hz(void)
 {
@@ -68,11 +75,14 @@ static void dir_drive(motor_dir_t dir)
 
 static void pwm_stop(void)
 {
-  if (!pwm_on) {
+  if (!pwm_on && !hw_cut) {
     return;
   }
+  __HAL_TIM_DISABLE_IT(&htim1, TIM_IT_UPDATE);
   (void)HAL_TIM_PWM_Stop(&htim1, TIM_CHANNEL_1);
+  __HAL_TIM_MOE_DISABLE_UNCONDITIONALLY(&htim1);
   pwm_on = 0u;
+  hw_cut = 0u;
   /* Back to GPIO open-drain, ODR high, so the opto is off. Doing this
    * on every quiet tick would clear MODER for a couple of writes. */
   pul_released();
@@ -91,7 +101,13 @@ static void pwm_program(const motor_pwm_timing_t *t, uint8_t starting)
    * (it would otherwise wait for a 16-bit wrap), or the timer is
    * being started and the shadows are still empty. */
   if (starting || psc_changed || __HAL_TIM_GET_COUNTER(&htim1) > t->arr) {
+    /* A forced update would otherwise be counted as a step. */
+    __HAL_TIM_DISABLE_IT(&htim1, TIM_IT_UPDATE);
     (void)HAL_TIM_GenerateEvent(&htim1, TIM_EVENTSOURCE_UPDATE);
+    __HAL_TIM_CLEAR_FLAG(&htim1, TIM_FLAG_UPDATE);
+    if (pwm_on) {
+      __HAL_TIM_ENABLE_IT(&htim1, TIM_IT_UPDATE);
+    }
   }
 
   prog_psc = t->psc;
@@ -119,6 +135,10 @@ static void pwm_start(const motor_pwm_timing_t *t)
   if (HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1) != HAL_OK) {
     Error_Handler();
   }
+  __HAL_TIM_CLEAR_FLAG(&htim1, TIM_FLAG_UPDATE);
+  HAL_NVIC_SetPriority(TIM1_UP_TIM10_IRQn, 6, 0);
+  HAL_NVIC_EnableIRQ(TIM1_UP_TIM10_IRQn);
+  __HAL_TIM_ENABLE_IT(&htim1, TIM_IT_UPDATE);
   pwm_on = 1u;
 }
 
@@ -153,8 +173,62 @@ uint8_t motor_hw_alarm_high(void)
   return (HAL_GPIO_ReadPin(ALM_GPIO_Port, ALM_Pin) == GPIO_PIN_SET) ? 1u : 0u;
 }
 
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+  if (htim->Instance != TIM1 || !pwm_on) {
+    return;
+  }
+  hw_pulses++;
+  if (hw_budget != 0u && hw_pulses >= hw_budget) {
+    __HAL_TIM_MOE_DISABLE_UNCONDITIONALLY(&htim1);
+    hw_cut = 1u;
+  }
+}
+
+void motor_hw_emergency_stop(void)
+{
+  if (htim1.Instance == TIM1) {
+    __HAL_TIM_MOE_DISABLE_UNCONDITIONALLY(&htim1);
+    __HAL_TIM_DISABLE(&htim1);
+  }
+  HAL_GPIO_WritePin(PUL_GPIO_Port, PUL_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(DIR_GPIO_Port, DIR_Pin, GPIO_PIN_SET);
+  pwm_on = 0u;
+  hw_cut = 0u;
+}
+
+void motor_hw_watchdog_init(void)
+{
+  /* LSI 32 kHz, prescaler 32, reload 99: (99+1)*32/32000 = 100 ms. */
+  hiwdg.Instance = IWDG;
+  hiwdg.Init.Prescaler = IWDG_PRESCALER_32;
+  hiwdg.Init.Reload = 99u;
+  hiwdg.Init.Window = IWDG_WINDOW_DISABLE;
+  if (HAL_IWDG_Init(&hiwdg) != HAL_OK) {
+    Error_Handler();
+  }
+}
+
+void motor_hw_watchdog_refresh(void)
+{
+  (void)HAL_IWDG_Refresh(&hiwdg);
+}
+
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
+{
+  if (huart->Instance == USART3) {
+    log_busy = 0u;
+  }
+}
+
 void motor_hw_apply(const panel_motor_t *motor)
 {
+  if (hw_cut) {
+    pwm_stop();
+    hw_budget = 0u;
+    budget_armed = 0u;
+  }
+
   /* Direction is changed only while the controller is holding pulses
    * off (DIR_SETUP, at least 1 ms, which covers the drive's 5 us). */
   if (!motor->pulses_enabled) {
@@ -166,13 +240,23 @@ void motor_hw_apply(const panel_motor_t *motor)
     pwm_stop();
   } else {
     motor_pwm_timing_t timing;
-    if (motor_pwm_timing(timclk_hz, motor->step_hz, MOTOR_MIN_PULSE_US, &timing) != 0) {
+    if (motor_pwm_1mhz_timing(timclk_hz, motor->step_hz, &timing) != 0) {
       pwm_stop();
     } else if (!pwm_on) {
+      if (motor->step_active && motor->step_goal > 0u && !budget_armed) {
+        hw_pulses = 0u;
+        hw_budget = motor->step_goal;
+        budget_armed = 1u;
+      }
       pwm_start(&timing);
     } else if (timing.psc != prog_psc || timing.arr != prog_arr || timing.ccr != prog_ccr) {
       pwm_program(&timing, 0u);
     }
+  }
+
+  if (!motor->step_active) {
+    hw_budget = 0u;
+    budget_armed = 0u;
   }
 
   HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin,
@@ -188,21 +272,23 @@ void motor_hw_heartbeat(uint32_t now_ms, uint8_t link_alive)
   HAL_GPIO_WritePin(LD1_GPIO_Port, LD1_Pin, on);
 }
 
-void motor_hw_log(const panel_motor_t *motor, uint32_t now_ms)
+void motor_hw_log(const panel_motor_t *motor, uint32_t now_ms, uint32_t rx_drop, uint32_t rx_err)
 {
   static uint32_t last_ms;
   static uint8_t inited;
-  char line[160];
   uint32_t rpm;
   int n;
 
+  if (log_busy) {
+    return;
+  }
   if (inited && (uint32_t)(now_ms - last_ms) < 250u) {
     return;
   }
 
   rpm = motor_hz_to_rpm_x100(motor->step_hz, MOTOR_PULSES_PER_REV);
-  n = snprintf(line, sizeof line,
-               "%-4s %-8s dir=%s hz=%5lu rpm=%3lu.%02lu frame=%ld tension=%u lamp=%u alm=%u fault=%u\r\n",
+  n = snprintf((char *)log_buf, sizeof log_buf,
+               "%-4s %-8s dir=%s hz=%5lu rpm=%3lu.%02lu frame=%ld tension=%u lamp=%u alm=%u fault=%u drop=%lu err=%lu\r\n",
                motor->link_alive ? "LINK" : "WAIT",
                panel_motor_transport_name(motor->transport),
                (motor->dir == MOTOR_DIR_REV) ? "REV" : "FWD",
@@ -213,9 +299,14 @@ void motor_hw_log(const panel_motor_t *motor, uint32_t now_ms)
                (unsigned)motor->tension_taut,
                (unsigned)motor->lamp,
                (unsigned)motor->alarm,
-               (unsigned)motor->fault_latched);
-  if (n > 0) {
-    (void)HAL_UART_Transmit(&huart3, (uint8_t *)line, (uint16_t)n, 50);
+               (unsigned)motor->fault_latched,
+               (unsigned long)rx_drop,
+               (unsigned long)rx_err);
+  if (n > 0 && huart3.gState == HAL_UART_STATE_READY) {
+    log_busy = 1u;
+    if (HAL_UART_Transmit_IT(&huart3, log_buf, (uint16_t)n) != HAL_OK) {
+      log_busy = 0u;
+    }
   }
 
   inited = 1u;

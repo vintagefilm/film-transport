@@ -11,5 +11,8 @@
 void panel_link_start(void);
 void panel_link_drain(panel_motor_t *motor);
 void panel_link_send(const uint8_t *data, uint16_t len);
+void panel_link_poll(void);
+uint32_t panel_link_drops(void);
+uint32_t panel_link_errors(void);
 
 #endif /* PANEL_LINK_H */

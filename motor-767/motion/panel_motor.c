@@ -36,7 +36,8 @@ static uint32_t fast_hz(const panel_motor_t *m)
 static uint8_t motion_allowed(const panel_motor_t *m)
 {
   return (m->link_alive && m->tension_taut && !m->lamp &&
-          !m->fault_latched && !m->local_hold && !m->link_hold) ? 1u : 0u;
+          !m->fault_latched && !m->local_hold && !m->link_hold &&
+          !m->interlock_hold) ? 1u : 0u;
 }
 
 void panel_motor_init(panel_motor_t *m)
@@ -48,6 +49,9 @@ void panel_motor_init(panel_motor_t *m)
   m->phase = MOTOR_PHASE_STOPPED;
   m->transport = LINK_TRANSPORT_STOP;
   m->committed_transport = LINK_TRANSPORT_STOP;
+  /* A reset while the panel is already in PLAY must not start the film.
+   * The first motion waits for a STOP frame, then a new run request. */
+  m->link_hold = 1u;
 }
 
 void panel_motor_rx_reset(panel_motor_t *m)
@@ -76,14 +80,33 @@ static void cancel_step(panel_motor_t *m)
   m->step_pending_pulses = 0u;
 }
 
+static uint8_t shaft_busy(const panel_motor_t *m)
+{
+  return (m->step_hz > 0u || m->phase != MOTOR_PHASE_STOPPED ||
+          m->step_active || m->step_pending) ? 1u : 0u;
+}
+
 static void apply_state(panel_motor_t *m, const link_panel_state_t *st)
 {
+  uint8_t new_lamp;
+  uint8_t new_ten;
+
+  if (st->version != (uint8_t)LINK_PROTOCOL_VERSION) {
+    return;
+  }
   m->link_seen = 1u;
   m->link_alive = 1u;
   m->link_age_ms = 0u;
   m->panel_rx++;
+  new_lamp = (st->flags & LINK_PANEL_PREVIEW_LAMP) ? 1u : 0u;
+  new_ten = (st->flags & LINK_PANEL_TENSION) ? 1u : 0u;
+  if (shaft_busy(m) && ((new_lamp && !m->lamp) || (m->tension_req && !new_ten))) {
+    m->interlock_hold = 1u;
+    cancel_step(m);
+  }
   if (st->transport == LINK_TRANSPORT_STOP) {
     m->link_hold = 0u;
+    m->interlock_hold = 0u;
   }
   m->panel_flags = st->flags;
   m->tension_req = (st->flags & LINK_PANEL_TENSION) ? 1u : 0u;
@@ -102,11 +125,13 @@ static void apply_step(panel_motor_t *m, uint8_t seq, int8_t frames)
 {
   int mag;
 
-  if (m->have_step_seq && seq == m->last_step_seq) {
+  if (m->have_step_seq && seq == m->last_step_seq &&
+      (m->time_ms - m->last_step_ms) < MOTOR_SEQ_DUP_MS) {
     return;
   }
   m->have_step_seq = 1u;
   m->last_step_seq = seq;
+  m->last_step_ms = m->time_ms;
 
   mag = (int)frames;
   if (mag < 0) {
@@ -117,7 +142,8 @@ static void apply_step(panel_motor_t *m, uint8_t seq, int8_t frames)
   }
   /* Lamp, fault, or a dead link: the press is dropped, not saved. A step
    * that arrives while tension is still winding up is kept until it is taut. */
-  if (m->fault_latched || m->lamp || !m->link_alive || !m->tension_req || m->link_hold) {
+  if (m->fault_latched || m->lamp || !m->link_alive || !m->tension_taut ||
+      m->link_hold || m->interlock_hold) {
     return;
   }
 
@@ -128,14 +154,16 @@ static void apply_step(panel_motor_t *m, uint8_t seq, int8_t frames)
 
 static void apply_reset(panel_motor_t *m, uint8_t seq)
 {
-  if (m->have_reset_seq && seq == m->last_reset_seq) {
+  if (m->have_reset_seq && seq == m->last_reset_seq &&
+      (m->time_ms - m->last_reset_ms) < MOTOR_SEQ_DUP_MS) {
     return;
   }
   m->have_reset_seq = 1u;
   m->last_reset_seq = seq;
-  /* The current film position becomes frame 0. Motion is unchanged. */
-  m->pulse_pos = 0;
-  m->pulse_acc = 0u;
+  m->last_reset_ms = m->time_ms;
+  /* Current film position reads as frame 0. The pulse integrator is left
+   * running so the shaft model does not lose a fraction of a pulse. */
+  m->frame_origin = m->pulse_pos;
   m->frame = 0;
 }
 
@@ -264,7 +292,7 @@ static void resolve(panel_motor_t *m, want_t *w)
   w->transport = LINK_TRANSPORT_STOP;
 
   if (m->fault_latched || m->lamp || !m->link_alive || !m->tension_req ||
-      m->local_hold || m->link_hold) {
+      m->local_hold || m->link_hold || m->interlock_hold) {
     cancel_step(m);
   }
 
@@ -281,6 +309,7 @@ static void resolve(panel_motor_t *m, want_t *w)
     m->step_active = 1u;
     m->step_dir = m->step_pending_dir;
     m->step_left = m->step_pending_pulses;
+    m->step_goal = m->step_pending_pulses;
     m->step_pending = 0u;
   }
 
@@ -332,18 +361,32 @@ static void resolve(panel_motor_t *m, want_t *w)
   }
 }
 
+/* 1 MHz step clock cannot make a 16-bit period below MOTOR_MIN_STEP_HZ,
+ * so the ramp leaves 0 at 16 Hz and drops from 16 Hz straight to 0. */
+static uint32_t ramp_step(uint32_t hz, uint32_t target)
+{
+  if (hz < target) {
+    uint32_t next = (hz < MOTOR_MIN_STEP_HZ) ? MOTOR_MIN_STEP_HZ
+                                            : hz + MOTOR_ACCEL_HZ_PER_MS;
+    return (next > target) ? target : next;
+  }
+  if (hz > target) {
+    uint32_t next;
+    if (hz <= MOTOR_MIN_STEP_HZ) {
+      return target;
+    }
+    next = hz - MOTOR_ACCEL_HZ_PER_MS;
+    if (next < MOTOR_MIN_STEP_HZ) {
+      return (target == 0u) ? 0u : MOTOR_MIN_STEP_HZ;
+    }
+    return next;
+  }
+  return hz;
+}
+
 static void ramp_toward(panel_motor_t *m, uint32_t target)
 {
-  if (m->step_hz < target) {
-    uint32_t next = m->step_hz + MOTOR_ACCEL_HZ_PER_MS;
-    m->step_hz = (next > target) ? target : next;
-  } else if (m->step_hz > target) {
-    if (m->step_hz - target > MOTOR_ACCEL_HZ_PER_MS) {
-      m->step_hz -= MOTOR_ACCEL_HZ_PER_MS;
-    } else {
-      m->step_hz = target;
-    }
-  }
+  m->step_hz = ramp_step(m->step_hz, target);
 }
 
 /* Pulses emitted if this millisecond starts decelerating from hz. Mirrors
@@ -354,11 +397,7 @@ static uint32_t pulses_if_decel(uint32_t hz, uint32_t acc)
   uint32_t guard = 0u;
 
   while (hz > 0u && guard < 20000u) {
-    if (hz > MOTOR_ACCEL_HZ_PER_MS) {
-      hz -= MOTOR_ACCEL_HZ_PER_MS;
-    } else {
-      hz = 0u;
-    }
+    hz = ramp_step(hz, 0u);
     acc += hz;
     n += acc / 1000u;
     acc %= 1000u;
@@ -374,16 +413,7 @@ static uint32_t pulses_commit(uint32_t hz, uint32_t acc, uint32_t target)
 {
   uint32_t n;
 
-  if (hz < target) {
-    uint32_t next = hz + MOTOR_ACCEL_HZ_PER_MS;
-    hz = (next > target) ? target : next;
-  } else if (hz > target) {
-    if (hz - target > MOTOR_ACCEL_HZ_PER_MS) {
-      hz -= MOTOR_ACCEL_HZ_PER_MS;
-    } else {
-      hz = target;
-    }
-  }
+  hz = ramp_step(hz, target);
   acc += hz;
   n = acc / 1000u;
   acc %= 1000u;
@@ -519,7 +549,14 @@ static void publish(panel_motor_t *m)
 
   m->pulses_enabled = (m->step_hz > 0u && !m->fault_latched) ? 1u : 0u;
   m->dir_asserted = (m->phase != MOTOR_PHASE_STOPPED) ? 1u : 0u;
-  m->frame = m->pulse_pos / (int32_t)PULSES_PER_FRAME;
+  {
+    int32_t rel = m->pulse_pos - m->frame_origin;
+    if (rel >= 0) {
+      m->frame = rel / (int32_t)PULSES_PER_FRAME;
+    } else {
+      m->frame = (rel - ((int32_t)PULSES_PER_FRAME - 1)) / (int32_t)PULSES_PER_FRAME;
+    }
+  }
 
   if (m->phase == MOTOR_PHASE_STOPPED && m->step_hz == 0u) {
     m->transport = (m->panel_transport == LINK_TRANSPORT_PAUSE)
@@ -555,6 +592,7 @@ static void publish(panel_motor_t *m)
 
 void panel_motor_tick(panel_motor_t *m, uint8_t button_down, uint8_t alarm_high)
 {
+  m->time_ms++;
   m->alarm = alarm_high ? 1u : 0u;
   if (m->alarm) {
     hard_stop(m);

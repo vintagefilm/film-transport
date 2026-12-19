@@ -27,6 +27,11 @@ typedef struct {
 int motor_pwm_timing(uint32_t timclk_hz, uint32_t step_hz,
                      uint32_t min_pulse_us, motor_pwm_timing_t *out);
 
+/* Fixed 1 MHz tick (PSC stays put while the rate changes). step_hz below
+ * 16 does not fit in a 16-bit ARR. Returns 0 on success. */
+int motor_pwm_1mhz_timing(uint32_t timclk_hz, uint32_t step_hz,
+                          motor_pwm_timing_t *out);
+
 /* rpm * 100. 2000 Hz at 4000 pulses/rev is 3000 (30.00 rpm). */
 uint32_t motor_hz_to_rpm_x100(uint32_t step_hz, uint32_t pulses_per_rev);
 

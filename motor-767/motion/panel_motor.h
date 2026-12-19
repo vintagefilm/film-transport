@@ -20,8 +20,10 @@
 #define FAST_WIND_MULTIPLIER     4u
 #define MOTOR_MAX_STEP_HZ        24000u   /* 360 rpm at 4000 pulses/rev */
 #define MOTOR_STEP_HZ            1500u    /* one-frame jog: 22.5 rpm     */
-#define MOTOR_ACCEL_HZ_PER_MS    6u       /* 0 -> 6000 Hz (24 fps) in 1 s */
+#define MOTOR_ACCEL_HZ_PER_MS    6u       /* 16 -> 6000 Hz, then 6 Hz each ms */
+#define MOTOR_MIN_STEP_HZ        16u      /* 1 MHz tick, 16-bit ARR */
 #define MOTOR_DIR_SETUP_MS       1u       /* >= 5 us before TIM1 restarts */
+#define MOTOR_SEQ_DUP_MS         100u     /* panel repeats a seq within this */
 #define MOTOR_TENSION_MS         1000u
 #define MOTOR_BUTTON_DEBOUNCE_MS 30u
 #define MOTOR_TELEM_PERIOD_MS    100u
@@ -51,6 +53,9 @@ typedef struct {
   /* Set when the link drops. Cleared only by a later PANEL_STATE whose
    * transport is STOP, so a reconnect cannot resume the old run. */
   uint8_t link_hold;
+  /* Lamp on, or tension released, while the shaft was moving. */
+  uint8_t interlock_hold;
+  uint32_t time_ms;
   uint8_t panel_transport;
   uint8_t panel_flags;
   uint8_t fps_set;
@@ -66,14 +71,17 @@ typedef struct {
   /* STEP and COUNTER_RESET. A repeat of the last seq is dropped. */
   uint8_t have_step_seq;
   uint8_t last_step_seq;
+  uint32_t last_step_ms;
   uint8_t have_reset_seq;
   uint8_t last_reset_seq;
+  uint32_t last_reset_ms;
   uint8_t step_pending;
   uint8_t step_pending_dir;
   uint32_t step_pending_pulses;
   uint8_t step_active;
   uint8_t step_dir;
   uint32_t step_left;
+  uint32_t step_goal;
 
   /* Operator B1 hold: stays stopped until the panel sends STOP or PAUSE. */
   uint8_t local_hold;
@@ -88,6 +96,7 @@ typedef struct {
   uint32_t step_hz;
   uint32_t pulse_acc;
   int32_t pulse_pos;
+  int32_t frame_origin;
   uint8_t setup_left;
   uint8_t committed_transport;
 

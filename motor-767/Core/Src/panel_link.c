@@ -12,6 +12,8 @@ static volatile uint8_t rx_ring[RX_RING_MASK + 1u];
 static volatile uint16_t rx_head;
 static volatile uint16_t rx_tail;
 static volatile uint8_t rx_reset_parser;
+static volatile uint32_t rx_dropped;
+static volatile uint32_t rx_errors;
 static uint8_t tx_buf[4u + LINK_MAX_PAYLOAD];
 
 static void rx_push(uint8_t byte)
@@ -20,6 +22,7 @@ static void rx_push(uint8_t byte)
   uint16_t next = (uint16_t)((head + 1u) & RX_RING_MASK);
 
   if (next == rx_tail) {
+    rx_dropped++;
     return;
   }
   rx_ring[head] = byte;
@@ -54,6 +57,23 @@ void panel_link_drain(panel_motor_t *motor)
   }
 }
 
+void panel_link_poll(void)
+{
+  if (huart4.RxState == HAL_UART_STATE_READY) {
+    rx_arm();
+  }
+}
+
+uint32_t panel_link_drops(void)
+{
+  return rx_dropped;
+}
+
+uint32_t panel_link_errors(void)
+{
+  return rx_errors;
+}
+
 void panel_link_send(const uint8_t *data, uint16_t len)
 {
   if (data == 0 || len == 0u || len > sizeof tx_buf) {
@@ -83,6 +103,7 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
   /* Overrun is blocking: HAL has already stopped RX. Framing/noise is
    * not, but the byte is garbage either way. Restart the interrupt
    * receive and drop the half-built frame. */
+  rx_errors++;
   rx_reset_parser = 1u;
   /* A blocking error (overrun) has already stopped RX. Rearm it.
    * A framing error leaves the receive running; flushing here would
