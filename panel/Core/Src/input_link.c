@@ -311,6 +311,16 @@ static uint8_t discover(uint8_t busno)
   return answered;
 }
 
+/* Which board slot holds each role (NO_SLOT = none). Kept between rounds. */
+static uint8_t key_idx[INPUT_MAX_KEY_BOARDS] = { NO_SLOT, NO_SLOT, NO_SLOT };
+static uint8_t dial_idx[2] = { NO_SLOT, NO_SLOT };
+
+static uint8_t in_role(const uint8_t *roles, uint8_t n, uint8_t s)
+{
+  for (uint8_t i = 0; i < n; i++) if (roles[i] == s) return 1;
+  return 0;
+}
+
 static void drop(uint8_t s)
 {
   boards[s].type = BOARD_NONE;
@@ -336,23 +346,25 @@ static void input_task(void *arg)
       input_link.scan_count = (uint8_t)(discover(0) + discover(1));
     }
 
-    /* Each bus has fixed roles, so a board dropping off never moves another
-     * board into its place: the first NeoKey on the left bus is always keys
-     * 1..4 and the first on the right bus keys 5..8 (a third NeoKey, on either
-     * bus, is keys 9..12). The first dial on the left bus is dial A (framing),
-     * the first on the right bus dial B (exposure). */
-    uint8_t key_idx[INPUT_MAX_KEY_BOARDS], dial_idx[2];
-    for (uint8_t k = 0; k < INPUT_MAX_KEY_BOARDS; k++) key_idx[k] = NO_SLOT;
-    for (uint8_t d = 0; d < 2; d++) dial_idx[d] = NO_SLOT;
+    /* Each role (keys 1..4, 5..8, 9..12, dial A, dial B) belongs to the board
+     * that first took it, until that board drops off. A board that drops, or
+     * one plugged in later, never moves another board out of its role.
+     * New boards fill empty roles by bus: left bus keys 1..4 and dial A
+     * (framing), right bus keys 5..8 and dial B (exposure); a second NeoKey
+     * on either bus gets keys 9..12. */
+    for (uint8_t k = 0; k < INPUT_MAX_KEY_BOARDS; k++)
+      if (key_idx[k] != NO_SLOT && boards[key_idx[k]].type != BOARD_KEYS) key_idx[k] = NO_SLOT;
+    for (uint8_t d = 0; d < 2; d++)
+      if (dial_idx[d] != NO_SLOT && boards[dial_idx[d]].type != BOARD_DIAL) dial_idx[d] = NO_SLOT;
     for (uint8_t s = 0; s < SLOTS; s++)
     {
       uint8_t b = (uint8_t)(s / ADDR_COUNT);
-      if (boards[s].type == BOARD_KEYS)
+      if (boards[s].type == BOARD_KEYS && !in_role(key_idx, INPUT_MAX_KEY_BOARDS, s))
       {
         if (key_idx[b] == NO_SLOT) key_idx[b] = s;
         else if (key_idx[2] == NO_SLOT) key_idx[2] = s;
       }
-      if (boards[s].type == BOARD_DIAL && dial_idx[b] == NO_SLOT) dial_idx[b] = s;
+      if (boards[s].type == BOARD_DIAL && !in_role(dial_idx, 2, s) && dial_idx[b] == NO_SLOT) dial_idx[b] = s;
     }
     uint8_t key_n = 0;
     for (uint8_t k = 0; k < INPUT_MAX_KEY_BOARDS; k++) if (key_idx[k] != NO_SLOT) key_n++;

@@ -254,8 +254,8 @@ static void flush_batch(void)
     }
   }
   for (uint16_t i = 0; i < tx_batch_len; i++) tx_buf[i] = tx_batch[i];
-  (void)HAL_UART_Transmit_IT(&huart3, tx_buf, tx_batch_len);
-  (void)HAL_UART_Transmit_IT(&huart1, tx_buf, tx_batch_len);
+  if (HAL_UART_Transmit_IT(&huart3, tx_buf, tx_batch_len) != HAL_OK) machine_link.tx_drops++;
+  if (HAL_UART_Transmit_IT(&huart1, tx_buf, tx_batch_len) != HAL_OK) machine_link.tx_drops++;
   tx_batch_len = 0;
 }
 

@@ -9,10 +9,12 @@
  *   product 4980        NeoKey 1x4 QT: four keys (pins 4..7), NeoPixels on pin 3.
  *   product 4991, 5880  I2C QT rotary encoder.
  *   anything else       ignored.
- * Roles are fixed by bus, so one board dropping off never renumbers another:
- *   left bus:  first NeoKey = keys 1..4,  first encoder = dial A (framing)
- *   right bus: first NeoKey = keys 5..8,  first encoder = dial B (exposure)
- *   a further NeoKey on either bus = keys 9..12.
+ * Each role stays with the board that took it until that board drops off, so
+ * a board dropping off or being plugged in never renumbers another. Empty
+ * roles are filled by bus:
+ *   left bus:  NeoKey = keys 1..4,  encoder = dial A (framing)
+ *   right bus: NeoKey = keys 5..8,  encoder = dial B (exposure)
+ *   a second NeoKey on either bus = keys 9..12.
  * A board that stops answering is dropped and picked up again when it is back,
  * so boards can be plugged in while it runs.
  *

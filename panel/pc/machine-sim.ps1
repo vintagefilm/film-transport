@@ -87,7 +87,8 @@ try {
         $lastStateAt = $clock.Elapsed.TotalSeconds
         if ($linkLost) { $linkLost = $false; Write-Host ('{0:HH:mm:ss}  link back (stays stopped until the panel sends STOP)' -f (Get-Date)) }
         $t = $p[1]; if ($t -ge $names.Count) { $t = 0 }
-        if ($t -eq 0 -and $hold) { $hold = $false } = [BitConverter]::ToInt16($p, 2); $ex = [BitConverter]::ToUInt16($p, 4)
+        if ($t -eq 0 -and $hold) { $hold = $false }
+        $fr = [BitConverter]::ToInt16($p, 2); $ex = [BitConverter]::ToUInt16($p, 4)
         $tw = ($len -ge 7) -and (($p[6] -band 1) -ne 0)
         $lw = ($len -ge 7) -and (($p[6] -band 2) -ne 0)
         if ($len -ge 8 -and $p[7] -gt 0 -and $p[7] -ne $runFps) { $runFps = [double]$p[7]; Write-Host ('{0:HH:mm:ss}  panel: RUN SPEED {1} fps' -f (Get-Date), $runFps) }
