@@ -51,6 +51,10 @@ bool STM32TouchController::sampleTouch(int32_t& x, int32_t& y)
         {
             y = (rx_buf[3] << 8) | rx_buf[2];
             x = 320 - ((rx_buf[5] << 8) | rx_buf[4]);
+#if DISPLAY_FLIPPED
+            x = 320 - x;   /* display turned 180 degrees */
+            y = 480 - y;
+#endif
             return true;
         }
     }

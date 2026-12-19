@@ -375,7 +375,11 @@ void initLCD(void)
 
     /* memory access */
     FMC_BANK1_WriteReg(0x36);
-    FMC_BANK1_WriteData(0x48);
+#if DISPLAY_FLIPPED
+    FMC_BANK1_WriteData(0x88);   /* MY + BGR: picture turned 180 degrees */
+#else
+    FMC_BANK1_WriteData(0x48);   /* MX + BGR */
+#endif
 
     /* pixel format */
     FMC_BANK1_WriteReg(0x3A);

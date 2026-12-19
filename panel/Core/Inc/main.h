@@ -41,6 +41,8 @@ extern "C" {
 
 /* Exported constants --------------------------------------------------------*/
 /* USER CODE BEGIN EC */
+/* 1 = the display is mounted upside down: picture and touch turned 180 degrees */
+#define DISPLAY_FLIPPED 1
 
 /* USER CODE END EC */
 
