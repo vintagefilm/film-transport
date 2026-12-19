@@ -14,6 +14,7 @@ $nm  = (Get-ChildItem "$plugins\com.st.stm32cube.ide.mcu.externaltools.gnu-tools
 $elf = "$PSScriptRoot\TouchGFX\build\bin\intflash.elf"
 . "$PSScriptRoot\stlink.ps1"
 $probe = Find-PanelProbe $cli $Sn
+"Probe: $probe"
 
 $syms = & $nm $elf
 $mll = [Convert]::ToUInt32(((($syms | Select-String ' machine_link$').Line) -split ' ')[0], 16)
