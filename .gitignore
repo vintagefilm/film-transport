@@ -1,4 +1,8 @@
 build/
+motor-767/STM32CubeIDE/Debug/
+motor-767/STM32CubeIDE/Release/
+motor-767/test/test_motor_cycle
+motor-767/test/test_panel_motor
 panel/Middlewares/ST/touchgfx/
 panel/TouchGFX/build/
 panel/screen*.png

@@ -6,7 +6,7 @@ Control electronics for a film transport: a touchscreen control panel and the
 | Folder | What |
 |---|---|
 | `panel/` | The control panel: NUCLEO-U575ZI-Q with the Riverdi 3.5" touchscreen, two NeoKey 1x4 key boards and two rotary dials. TouchGFX app. |
-| `motor-767/` | The 767 motor control board (to be written). Its README lists what it must do. |
+| `motor-767/` | NUCLEO-F767ZI HAL motor board for one StepperOnline iSV57T-180S. Speaks `common/link_protocol.h` to the panel over UART4. STM32CubeIDE project. See its README. |
 | `common/` | `link_protocol.h`, the link between the two boards. Both builds use it. |
 | `hal-cubeide/`, `lcd-demo/`, `hal/`, `/` | Earlier bring-up demos for the Nucleo and the display (below). |
 
@@ -74,9 +74,9 @@ prompt it is:
 
     powershell -ExecutionPolicy Bypass -File panel\pc\machine-sim.ps1   # Ctrl+C stops it
 
-The panel's frame counter only moves while the simulator (or later the motor
-board) is answering; the panel itself does not count frames. When the motor
-board is on the wire, the panel listens only to it and ignores the simulator.
+The panel's frame counter only moves while the simulator or the motor board
+is answering; the panel itself does not count frames. When the motor board is
+on the wire, the panel listens only to it and ignores the simulator.
 
 **Build and flash:** `panel/flash.ps1` builds with the TouchGFX CLI and
 flashes internal flash plus the board's W25Q64 (fonts live there) with
