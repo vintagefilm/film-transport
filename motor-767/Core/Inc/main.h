@@ -38,6 +38,14 @@ void Error_Handler(void);
 #define LINK_TX_GPIO_Port GPIOC
 #define LINK_RX_Pin       GPIO_PIN_11  /* UART4_RX, CN8 pin 8, from panel TX */
 #define LINK_RX_GPIO_Port GPIOC
+/* Gate Counter Encoder, CALT GHS38-06G2500BML5. PB4/PB5/PD14 are FT.
+ * PA6/PA7 stay unused so JP6 can remain ON for Ethernet RMII. */
+#define ENC1_A_Pin        GPIO_PIN_4   /* TIM3_CH1 AF2, CN7-19, A green */
+#define ENC1_A_GPIO_Port  GPIOB
+#define ENC1_B_Pin        GPIO_PIN_5   /* TIM3_CH2 AF2, CN7-13, B white */
+#define ENC1_B_GPIO_Port  GPIOB
+#define ENC1_Z_Pin        GPIO_PIN_14  /* EXTI14 rising, CN7-16, Z yellow */
+#define ENC1_Z_GPIO_Port  GPIOD
 
 #ifdef __cplusplus
 }

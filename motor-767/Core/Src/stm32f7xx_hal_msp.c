@@ -26,6 +26,28 @@ void HAL_TIM_PWM_MspInit(TIM_HandleTypeDef *htim)
   __HAL_RCC_TIM1_CLK_ENABLE();
 }
 
+void HAL_TIM_Encoder_MspInit(TIM_HandleTypeDef *htim)
+{
+  GPIO_InitTypeDef gpio = {0};
+
+  if (htim->Instance != TIM3) {
+    return;
+  }
+
+  __HAL_RCC_TIM3_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
+
+  /* Gate Counter Encoder A/B: PB4 TIM3_CH1, PB5 TIM3_CH2, AF2.
+   * CN7-19 and CN7-13. Push-pull 5 V line driver, pins are FT, no pull.
+   * PA6/PA7 are not used. */
+  gpio.Pin = ENC1_A_Pin | ENC1_B_Pin;
+  gpio.Mode = GPIO_MODE_AF_PP;
+  gpio.Pull = GPIO_NOPULL;
+  gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+  gpio.Alternate = GPIO_AF2_TIM3;
+  HAL_GPIO_Init(GPIOB, &gpio);
+}
+
 void HAL_UART_MspInit(UART_HandleTypeDef *huart)
 {
   GPIO_InitTypeDef gpio = {0};

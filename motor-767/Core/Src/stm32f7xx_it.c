@@ -70,4 +70,9 @@ void TIM1_UP_TIM10_IRQHandler(void)
 {
   HAL_TIM_IRQHandler(&htim1);
 }
+
+void EXTI15_10_IRQHandler(void)
+{
+  HAL_GPIO_EXTI_IRQHandler(ENC1_Z_Pin);
+}
 /* USER CODE END 1 */

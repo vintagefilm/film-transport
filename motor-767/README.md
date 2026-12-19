@@ -5,8 +5,8 @@ NUCLEO-F767ZI (`MB1137`, `STM32F767ZIT6`) firmware for one StepperOnline
 3.3 V UART; this board steps the drive and sends telemetry back. The
 firmware is STM32 HAL, in the shape STM32CubeIDE 1.18 expects (`.ioc`,
 `.project`, `.cproject`, `Core/`, vendored HAL and CMSIS). Peripheral
-setup is `HAL_UART_*`, `HAL_TIM_PWM_*`, `HAL_GPIO_*` and `HAL_GetTick()`.
-It is not bare-metal register code.
+setup is `HAL_UART_*`, `HAL_TIM_PWM_*`, `HAL_TIM_Encoder_*`, `HAL_GPIO_*`
+and `HAL_GetTick()`. It is not bare-metal register code.
 
 `motion/` has no STM32 types. It includes `../../common/link_protocol.h`
 directly (the same header the panel builds) and is what
@@ -83,6 +83,23 @@ panel Nucleo, TX and RX crossed:
 
 `USART3` stays the ST-LINK console. Do not put the panel on it.
 
+### Gate Counter Encoder (Encoder 1)
+
+`CALT GHS38-06G2500BML5`, 2500 PPR, 10,000 counts/rev in 4× quadrature.
+`TIM3` Encoder Mode `TI12` on `PB4`/`PB5`. `JP6` stays ON. Do not use
+`PA6`/`PA7`.
+
+| Signal | MCU | Nucleo | Encoder | GPIO |
+|---|---|---|---|---|
+| A | PB4 `TIM3_CH1` AF2 | CN7 pin 19 | Green | AF, no pull |
+| B | PB5 `TIM3_CH2` AF2 | CN7 pin 13 | White | AF, no pull |
+| Z | PD14 `EXTI14` rising | CN7 pin 16 | Yellow | input, no pull |
+| +5 V | — | CN8 pin 9 (single-encoder bench) | Red | |
+| GND | GND | CN7 pin 8 | Black | |
+
+`A-` / `B-` / `Z-` stay heat-shrunk. The BML5 outputs are push-pull
+5 V; `PB4`, `PB5` and `PD14` are 5 V tolerant.
+
 On-board only:
 
 | Function | Pin | Level |
@@ -93,7 +110,8 @@ On-board only:
 | LD3 red | PB14 | On while an ALM fault is latched |
 | ST-LINK VCP | PD8 TX, PD9 RX (`USART3`, AF7) | 115200 8N1 |
 
-The console prints one status line about four times a second:
+The console prints one status line about four times a second.
+Type `help` for the Gate Counter Encoder bench commands.
 
 ```
 LINK PLAY     dir=FWD hz= 6000 rpm= 90.00 frame=12 tension=1 lamp=0 alm=0 fault=0
@@ -207,8 +225,10 @@ The firmware does not read the switches.
 | `motion/motor_pwm.c` | 16-bit PSC/ARR/CCR for ~50% duty and a minimum pulse width. No HAL. |
 | `Core/Src/panel_link.c` | UART4 ring, `HAL_UART_Receive_IT`, error rearm, telemetry TX. |
 | `Core/Src/motor_hw.c` | TIM1 pulse count and STEP budget, the open-drain pins, LEDs, the 4 Hz log. |
+| `Core/Src/gate_encoder.c` | TIM3 32-bit unwrap, Z-index revolution count, `EXTI15_10`. |
+| `Core/Src/console.c` | USART3 bench commands for Encoder 1. |
 | `Core/Src/main.c` | Clock (HSE bypass, 216 MHz, overdrive), 1 ms loop. |
-| `Core/Src/stm32f7xx_hal_msp.c` | USART3 and UART4 clocks, pins, `UART4_IRQn`. |
+| `Core/Src/stm32f7xx_hal_msp.c` | USART3, UART4 and TIM3 clocks, pins, `UART4_IRQn`. |
 | `test/` | Host build of `motion/` (`make test`). |
 
 Forward leaves the DIR opto off (pin released). Reverse sinks DIR.
@@ -222,6 +242,24 @@ build only simulates the 1 s tension delay), the preview lamp output,
 what framing −500..+500 means in steps, and a real LIMIT input.
 `BENCH_SIM_TENSION` in `motion/panel_motor.h` is the switch for the
 simulated taut delay.
+
+## Gate Counter Encoder bench commands
+
+USART3, 115200 8N1. These commands do not go out on UART4.
+
+| Command | What it prints |
+|---|---|
+| `help` | command list |
+| `enc` | one line: `pos`, `raw_cnt`, `z_count`, `last_z_pos`, `counts_per_rev`, `rpm` |
+| `enc stream` or `enc watch` | the same line at 8 Hz while you turn the shaft |
+| `enc stop` | stop the live print. Any key also stops it |
+| `enc zero` | set `pos` and `z_count` to 0 |
+
+`pos` is the unwrapped signed 32-bit count. `raw_cnt` is the 16-bit
+`TIM3` counter. One full shaft turn is `±10000` counts. The first Z
+pulse after boot or `enc zero` only latches `last_z_pos`; the next Z
+fills `counts_per_rev`. While `enc stream` is running, the 4 Hz motor
+status line pauses so the two printers do not mix.
 
 ## Bench notes
 

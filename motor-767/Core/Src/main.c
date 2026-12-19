@@ -19,11 +19,14 @@
 
 #include "main.h"
 
+#include "console.h"
+#include "gate_encoder.h"
 #include "motor_hw.h"
 #include "panel_link.h"
 #include "panel_motor.h"
 
 TIM_HandleTypeDef htim1;
+TIM_HandleTypeDef htim3;
 UART_HandleTypeDef huart3;
 UART_HandleTypeDef huart4;
 
@@ -32,6 +35,7 @@ static uint8_t pins_ready;
 static void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_TIM1_Init(void);
+static void MX_TIM3_Init(void);
 static void MX_USART3_UART_Init(void);
 static void MX_UART4_Init(void);
 
@@ -50,13 +54,17 @@ int main(void)
   MX_USART3_UART_Init();
   MX_UART4_Init();
   MX_TIM1_Init();
+  MX_TIM3_Init();
   __HAL_DBGMCU_FREEZE_TIM1();
+  __HAL_DBGMCU_FREEZE_TIM3();
   __HAL_DBGMCU_FREEZE_IWDG();
 
   /* USER CODE BEGIN 2 */
   panel_motor_init(&motor);
   /* Boots stopped: TIM1 is not started, PE9 and PF13 are Hi-Z. */
   motor_hw_init();
+  gate_encoder_init();
+  console_init();
   motor_hw_watchdog_init();
   panel_link_start();
   last_ms = HAL_GetTick();
@@ -73,6 +81,9 @@ int main(void)
     panel_motor_hw_sync(&motor, motor_hw_pulse_pos(), motor_hw_step_pulses(),
                         motor_hw_step_done());
     panel_link_drain(&motor);
+    gate_encoder_poll();
+    motor_hw_watchdog_refresh();
+    console_poll();
     motor_hw_watchdog_refresh();
 
     /* A log line is a few milliseconds. Catch up, but don't run away
@@ -89,6 +100,7 @@ int main(void)
       motor_hw_apply(&motor);
       panel_motor_hw_sync(&motor, motor_hw_pulse_pos(), motor_hw_step_pulses(),
                           motor_hw_step_done());
+      gate_encoder_poll();
     }
     motor_hw_log(&motor, now, panel_link_drops(), panel_link_errors());
     motor_hw_heartbeat(now, motor.link_alive);
@@ -137,6 +149,41 @@ void SystemClock_Config(void)
   clk.APB1CLKDivider = RCC_HCLK_DIV4;
   clk.APB2CLKDivider = RCC_HCLK_DIV2;
   if (HAL_RCC_ClockConfig(&clk, FLASH_LATENCY_7) != HAL_OK) {
+    Error_Handler();
+  }
+}
+
+static void MX_TIM3_Init(void)
+{
+  TIM_Encoder_InitTypeDef enc = {0};
+  TIM_MasterConfigTypeDef master = {0};
+
+  /* TIM3 is on APB1. With APB1 /4 the timer clock is 108 MHz.
+   * Encoder Mode TI12 is 4x quadrature: both edges of TI1 and TI2.
+   * IC filter 4 is fDTS/2, N=6. At 108 MHz that is about 111 ns, so a
+   * 500 kHz pulse train is far below the filter cutoff. */
+  htim3.Instance = TIM3;
+  htim3.Init.Prescaler = 0;
+  htim3.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim3.Init.Period = 65535;
+  htim3.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim3.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  enc.EncoderMode = TIM_ENCODERMODE_TI12;
+  enc.IC1Polarity = TIM_ICPOLARITY_RISING;
+  enc.IC1Selection = TIM_ICSELECTION_DIRECTTI;
+  enc.IC1Prescaler = TIM_ICPSC_DIV1;
+  enc.IC1Filter = 4;
+  enc.IC2Polarity = TIM_ICPOLARITY_RISING;
+  enc.IC2Selection = TIM_ICSELECTION_DIRECTTI;
+  enc.IC2Prescaler = TIM_ICPSC_DIV1;
+  enc.IC2Filter = 4;
+  if (HAL_TIM_Encoder_Init(&htim3, &enc) != HAL_OK) {
+    Error_Handler();
+  }
+
+  master.MasterOutputTrigger = TIM_TRGO_RESET;
+  master.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim3, &master) != HAL_OK) {
     Error_Handler();
   }
 }
@@ -266,6 +313,18 @@ static void MX_GPIO_Init(void)
   gpio.Pull = GPIO_NOPULL;
   gpio.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOB, &gpio);
+
+  /* Gate Counter Encoder Z: PD14, CN7-16, rising edge. CALT BML5 is a
+   * push-pull 5 V line driver and PD14 is FT, so no pull resistor. */
+  gpio.Pin = ENC1_Z_Pin;
+  gpio.Mode = GPIO_MODE_IT_RISING;
+  gpio.Pull = GPIO_NOPULL;
+  HAL_GPIO_Init(ENC1_Z_GPIO_Port, &gpio);
+
+  /* Lower priority than TIM1 step (6), UART4 (6) and USART3 (7).
+   * SysTick / HAL_GetTick stays at 15. */
+  HAL_NVIC_SetPriority(EXTI15_10_IRQn, 8, 0);
+  HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
 
   pins_ready = 1u;
 }
