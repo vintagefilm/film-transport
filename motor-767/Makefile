@@ -14,6 +14,8 @@ DEV = Drivers/CMSIS/Device/ST/STM32F7xx
 APP_SRCS = Core/Src/main.c \
            Core/Src/motor_hw.c \
            Core/Src/panel_link.c \
+           Core/Src/encoder_quad.c \
+           Core/Src/console.c \
            Core/Src/stm32f7xx_it.c \
            Core/Src/stm32f7xx_hal_msp.c \
            Core/Src/system_stm32f7xx.c \
@@ -21,7 +23,8 @@ APP_SRCS = Core/Src/main.c \
            Core/Src/sysmem.c \
            motion/link_frame.c \
            motion/panel_motor.c \
-           motion/motor_pwm.c
+           motion/motor_pwm.c \
+           motion/gate_z.c
 
 HAL_SRCS = $(HAL)/Src/stm32f7xx_hal.c \
            $(HAL)/Src/stm32f7xx_hal_cortex.c \

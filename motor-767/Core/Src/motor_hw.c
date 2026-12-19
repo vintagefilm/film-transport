@@ -1,4 +1,5 @@
 #include "main.h"
+#include "console.h"
 #include "motor_hw.h"
 #include "motor_pwm.h"
 
@@ -330,6 +331,9 @@ void motor_hw_log(const panel_motor_t *motor, uint32_t now_ms, uint32_t rx_drop,
   int n;
 
   if (huart3.gState != HAL_UART_STATE_READY) {
+    return;
+  }
+  if (console_streaming()) {
     return;
   }
   if (inited && (uint32_t)(now_ms - last_ms) < 250u) {

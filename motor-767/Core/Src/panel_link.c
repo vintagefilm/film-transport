@@ -1,4 +1,5 @@
 #include "panel_link.h"
+#include "console.h"
 #include "main.h"
 
 #include <string.h>
@@ -88,6 +89,10 @@ void panel_link_send(const uint8_t *data, uint16_t len)
 
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
+  if (huart->Instance == USART3) {
+    console_rx_isr();
+    return;
+  }
   if (huart->Instance != UART4) {
     return;
   }
@@ -98,8 +103,12 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
   /* USART3 TX errors leave gState ready again; the log uses that state
-   * and does not keep a separate busy flag. */
+   * and does not keep a separate busy flag. Rearm RX so a console
+   * overrun cannot leave the bench port deaf. */
   if (huart->Instance == USART3) {
+    if (huart->RxState == HAL_UART_STATE_READY) {
+      console_rx_rearm();
+    }
     return;
   }
   if (huart->Instance != UART4) {
