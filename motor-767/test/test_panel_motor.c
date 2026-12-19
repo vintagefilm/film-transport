@@ -662,6 +662,111 @@ static void test_tension_preview_and_link_loss(void)
   CHECK(m.tension_taut == 0u);
 }
 
+static void test_interlock_before_shaft_moves(void)
+{
+  panel_motor_t m;
+  uint32_t i;
+
+  /* PLAY while the lamp is already on: lamp off must not start the film. */
+  panel_motor_init(&m);
+  make_taut(&m);
+  send_state(&m, LINK_TRANSPORT_PLAY, 0, 500u,
+             (uint8_t)(LINK_PANEL_TENSION | LINK_PANEL_PREVIEW_LAMP), 24u);
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.lamp == 1u);
+  CHECK(m.step_hz == 0u);
+  CHECK(m.interlock_hold == 1u);
+  for (i = 0; i < 400u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+    CHECK(m.step_hz == 0u);
+    CHECK(m.phase == MOTOR_PHASE_STOPPED);
+  }
+  CHECK(m.interlock_hold == 1u);
+  tick_live(&m, LINK_TRANSPORT_STOP, LINK_PANEL_TENSION, 24u);
+  CHECK(m.interlock_hold == 0u);
+  for (i = 0; i < 20u && m.step_hz == 0u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.step_hz > 0u);
+
+  /* PLAY while tension is still winding up: a drop, then tension back
+   * on, must not start the film either. */
+  panel_motor_init(&m);
+  send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.link_hold == 0u);
+  for (i = 0; i < 200u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+    CHECK(m.tension_taut == 0u);
+    CHECK(m.step_hz == 0u);
+  }
+  send_state(&m, LINK_TRANSPORT_PLAY, 0, 500u, 0u, 24u);
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.interlock_hold == 1u);
+  CHECK(m.tension_req == 0u);
+  for (i = 0; i < MOTOR_TENSION_MS + 50u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+    CHECK(m.step_hz == 0u);
+  }
+  CHECK(m.tension_taut == 1u);
+  CHECK(m.interlock_hold == 1u);
+  tick_live(&m, LINK_TRANSPORT_STOP, LINK_PANEL_TENSION, 24u);
+  CHECK(m.interlock_hold == 0u);
+  for (i = 0; i < 20u && m.step_hz == 0u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.step_hz > 0u);
+}
+
+static void test_hw_pulse_sync(void)
+{
+  panel_motor_t m;
+  uint32_t i;
+
+  panel_motor_init(&m);
+  make_taut(&m);
+  panel_motor_hw_sync(&m, 0, 0u, 0u);
+  send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+  send_step(&m, 7u, 1);
+  for (i = 0; i < 4000u; i++) {
+    if ((i % 200u) == 0u) {
+      send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+    }
+    panel_motor_tick(&m, 0u, 0u);
+    panel_motor_hw_sync(&m, 0, 0u, 0u);
+    if (m.step_active && m.step_hz > 0u) {
+      break;
+    }
+  }
+  CHECK(m.step_active == 1u);
+  CHECK(m.pulse_pos == 0);
+
+  /* Software may spend its own account, but the STEP stays open until
+   * the hardware budget reports done. */
+  for (i = 0; i < 4000u; i++) {
+    if ((i % 200u) == 0u) {
+      send_state(&m, LINK_TRANSPORT_STOP, 0, 500u, LINK_PANEL_TENSION, 24u);
+    }
+    panel_motor_tick(&m, 0u, 0u);
+    panel_motor_hw_sync(&m, 0, 0u, 0u);
+    CHECK(m.step_active == 1u);
+    CHECK(m.pulse_pos == 0);
+    CHECK(m.step_hz >= MOTOR_MIN_STEP_HZ);
+  }
+
+  panel_motor_hw_sync(&m, (int32_t)PULSES_PER_FRAME, PULSES_PER_FRAME, 1u);
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.step_active == 0u);
+  CHECK(m.step_hz == 0u);
+  CHECK(m.pulses_enabled == 0u);
+  CHECK(m.pulse_pos == (int32_t)PULSES_PER_FRAME);
+  CHECK(m.frame == 1);
+
+  panel_motor_hw_sync(&m, -100, 0u, 0u);
+  panel_motor_tick(&m, 0u, 0u);
+  CHECK(m.frame == -1);
+}
+
 static void test_alarm_and_button(void)
 {
   panel_motor_t m;
@@ -1091,6 +1196,8 @@ int main(void)
   test_step_exact_and_dedup();
   test_step_while_moving();
   test_tension_preview_and_link_loss();
+  test_interlock_before_shaft_moves();
+  test_hw_pulse_sync();
   test_alarm_and_button();
   test_telemetry();
   test_counter_reset();

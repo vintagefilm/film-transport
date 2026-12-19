@@ -41,6 +41,9 @@ void HAL_UART_MspInit(UART_HandleTypeDef *huart)
     gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
     gpio.Alternate = GPIO_AF7_USART3;
     HAL_GPIO_Init(GPIOD, &gpio);
+
+    HAL_NVIC_SetPriority(USART3_IRQn, 7, 0);
+    HAL_NVIC_EnableIRQ(USART3_IRQn);
     return;
   }
 
@@ -65,6 +68,7 @@ void HAL_UART_MspInit(UART_HandleTypeDef *huart)
 void HAL_UART_MspDeInit(UART_HandleTypeDef *huart)
 {
   if (huart->Instance == USART3) {
+    HAL_NVIC_DisableIRQ(USART3_IRQn);
     __HAL_RCC_USART3_CLK_DISABLE();
     HAL_GPIO_DeInit(GPIOD, GPIO_PIN_8 | GPIO_PIN_9);
     return;

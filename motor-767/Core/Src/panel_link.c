@@ -97,6 +97,11 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
+  /* USART3 TX errors leave gState ready again; the log uses that state
+   * and does not keep a separate busy flag. */
+  if (huart->Instance == USART3) {
+    return;
+  }
   if (huart->Instance != UART4) {
     return;
   }

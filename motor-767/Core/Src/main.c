@@ -70,6 +70,8 @@ int main(void)
     uint8_t telem_n;
 
     panel_link_poll();
+    panel_motor_hw_sync(&motor, motor_hw_pulse_pos(), motor_hw_step_pulses(),
+                        motor_hw_step_done());
     panel_link_drain(&motor);
     motor_hw_watchdog_refresh();
 
@@ -85,6 +87,8 @@ int main(void)
       steps--;
       panel_motor_tick(&motor, motor_hw_button_down(), motor_hw_alarm_high());
       motor_hw_apply(&motor);
+      panel_motor_hw_sync(&motor, motor_hw_pulse_pos(), motor_hw_step_pulses(),
+                          motor_hw_step_done());
     }
     motor_hw_log(&motor, now, panel_link_drops(), panel_link_errors());
     motor_hw_heartbeat(now, motor.link_alive);

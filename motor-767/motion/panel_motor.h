@@ -4,9 +4,10 @@
  * panel_motor_rx_byte(), and calls panel_motor_tick() once per millisecond.
  * The same file is what the host tests exercise.
  *
- * Pulses are accounted here (step_hz added each millisecond) and TIM1 is
- * programmed to that same rate, so the shaft follows this count. A STEP
- * move stops when the account reaches |frames| * PULSES_PER_FRAME.
+ * Host tests account pulses here (step_hz added each millisecond). On the
+ * board, TIM1's update IRQ counts the pulses that actually went out, and
+ * panel_motor_hw_sync() copies that position in. A STEP move stops when
+ * the count reaches |frames| * PULSES_PER_FRAME.
  */
 #ifndef PANEL_MOTOR_H
 #define PANEL_MOTOR_H
@@ -53,7 +54,8 @@ typedef struct {
   /* Set when the link drops. Cleared only by a later PANEL_STATE whose
    * transport is STOP, so a reconnect cannot resume the old run. */
   uint8_t link_hold;
-  /* Lamp on, or tension released, while the shaft was moving. */
+  /* Lamp on, or tension released, while the panel asked for motion
+   * or the shaft was still busy. Cleared only by STOP. */
   uint8_t interlock_hold;
   uint32_t time_ms;
   uint8_t panel_transport;
@@ -97,6 +99,10 @@ typedef struct {
   uint32_t pulse_acc;
   int32_t pulse_pos;
   int32_t frame_origin;
+  /* Set on the board. The frame counter and STEP finish then follow TIM1. */
+  uint8_t use_hw_pulses;
+  uint8_t hw_step_done;
+  uint32_t hw_step_pulses;
   uint8_t setup_left;
   uint8_t committed_transport;
 
@@ -117,6 +123,12 @@ void panel_motor_rx_reset(panel_motor_t *m);
 
 /* One millisecond. button_down and alarm_high are raw levels (1 = true). */
 void panel_motor_tick(panel_motor_t *m, uint8_t button_down, uint8_t alarm_high);
+
+/* Board only. pos is the signed TIM1 pulse count, step_pulses is the
+ * count for the current STEP, and step_done is 1 once that STEP hit
+ * its hardware budget. */
+void panel_motor_hw_sync(panel_motor_t *m, int32_t pos, uint32_t step_pulses,
+                         uint8_t step_done);
 
 /* Current TELEMETRY frame (SOF .. crc). Returns the byte count, or 0. */
 uint8_t panel_motor_encode_telemetry(const panel_motor_t *m, uint8_t *dst, uint8_t dst_cap);

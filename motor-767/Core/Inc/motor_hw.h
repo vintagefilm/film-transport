@@ -13,5 +13,8 @@ void motor_hw_watchdog_init(void);
 void motor_hw_watchdog_refresh(void);
 uint8_t motor_hw_button_down(void);
 uint8_t motor_hw_alarm_high(void);
+int32_t motor_hw_pulse_pos(void);
+uint32_t motor_hw_step_pulses(void);
+uint8_t motor_hw_step_done(void);
 
 #endif /* MOTOR_HW_H */

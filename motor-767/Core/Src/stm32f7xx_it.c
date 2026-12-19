@@ -12,6 +12,7 @@
 #include "stm32f7xx_it.h"
 
 extern TIM_HandleTypeDef htim1;
+extern UART_HandleTypeDef huart3;
 extern UART_HandleTypeDef huart4;
 
 void NMI_Handler(void)
@@ -55,6 +56,11 @@ void SysTick_Handler(void)
 }
 
 /* USER CODE BEGIN 1 */
+void USART3_IRQHandler(void)
+{
+  HAL_UART_IRQHandler(&huart3);
+}
+
 void UART4_IRQHandler(void)
 {
   HAL_UART_IRQHandler(&huart4);

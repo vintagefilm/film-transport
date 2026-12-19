@@ -86,6 +86,14 @@ static uint8_t shaft_busy(const panel_motor_t *m)
           m->step_active || m->step_pending) ? 1u : 0u;
 }
 
+static uint8_t moving_transport(uint8_t transport)
+{
+  return (transport == LINK_TRANSPORT_PLAY ||
+          transport == LINK_TRANSPORT_PLAY_REV ||
+          transport == LINK_TRANSPORT_FAST_FWD ||
+          transport == LINK_TRANSPORT_FAST_REV) ? 1u : 0u;
+}
+
 static void apply_state(panel_motor_t *m, const link_panel_state_t *st)
 {
   uint8_t new_lamp;
@@ -100,7 +108,13 @@ static void apply_state(panel_motor_t *m, const link_panel_state_t *st)
   m->panel_rx++;
   new_lamp = (st->flags & LINK_PANEL_PREVIEW_LAMP) ? 1u : 0u;
   new_ten = (st->flags & LINK_PANEL_TENSION) ? 1u : 0u;
-  if (shaft_busy(m) && ((new_lamp && !m->lamp) || (m->tension_req && !new_ten))) {
+  /* Arm while the panel is asking for motion, even if the shaft is
+   * still waiting on tension or the lamp. Otherwise lamp-off or
+   * tension-on would start the film with no new command. */
+  if ((shaft_busy(m) || moving_transport(st->transport) ||
+       moving_transport(m->panel_transport)) &&
+      ((new_lamp && !m->lamp) || (m->tension_req && !new_ten) ||
+       (moving_transport(st->transport) && (new_lamp || !new_ten)))) {
     m->interlock_hold = 1u;
     cancel_step(m);
   }
@@ -140,8 +154,8 @@ static void apply_step(panel_motor_t *m, uint8_t seq, int8_t frames)
   if (frames == 0 || mag > MOTOR_STEP_FRAMES_MAX) {
     return;
   }
-  /* Lamp, fault, or a dead link: the press is dropped, not saved. A step
-   * that arrives while tension is still winding up is kept until it is taut. */
+  /* Lamp, fault, a dead link, or tension that is not yet taut: the
+   * press is dropped, not saved across the wind-up. */
   if (m->fault_latched || m->lamp || !m->link_alive || !m->tension_taut ||
       m->link_hold || m->interlock_hold) {
     return;
@@ -165,6 +179,24 @@ static void apply_reset(panel_motor_t *m, uint8_t seq)
    * running so the shaft model does not lose a fraction of a pulse. */
   m->frame_origin = m->pulse_pos;
   m->frame = 0;
+}
+
+void panel_motor_hw_sync(panel_motor_t *m, int32_t pos, uint32_t step_pulses,
+                         uint8_t step_done)
+{
+  m->use_hw_pulses = 1u;
+  m->pulse_pos = pos;
+  m->hw_step_pulses = step_pulses;
+  if (m->step_active) {
+    if (step_pulses >= m->step_goal) {
+      m->step_left = 0u;
+    } else {
+      m->step_left = m->step_goal - step_pulses;
+    }
+  }
+  if (step_done) {
+    m->hw_step_done = 1u;
+  }
 }
 
 void panel_motor_rx_byte(panel_motor_t *m, uint8_t byte)
@@ -314,7 +346,8 @@ static void resolve(panel_motor_t *m, want_t *w)
   }
 
   if (m->step_active) {
-    if (m->step_left == 0u && m->step_hz == 0u && m->phase == MOTOR_PHASE_STOPPED) {
+    if (!m->use_hw_pulses && m->step_left == 0u && m->step_hz == 0u &&
+        m->phase == MOTOR_PHASE_STOPPED) {
       m->step_active = 0u;
     } else {
       w->run = 1u;
@@ -437,7 +470,7 @@ static void emit_pulses(panel_motor_t *m)
     }
     m->step_left -= n;
   }
-  if (n == 0u) {
+  if (n == 0u || m->use_hw_pulses) {
     return;
   }
   if (m->dir == MOTOR_DIR_REV) {
@@ -469,6 +502,15 @@ static void service_motion(panel_motor_t *m)
 {
   want_t w;
   uint32_t target;
+
+  /* Hardware already cut the STEP at the pulse budget. Do not ramp
+   * with TIM1 running again. */
+  if (m->use_hw_pulses && m->hw_step_done) {
+    m->hw_step_done = 0u;
+    m->step_active = 0u;
+    m->step_left = 0u;
+    finish_stopped(m);
+  }
 
   resolve(m, &w);
 
@@ -520,14 +562,16 @@ static void service_motion(panel_motor_t *m)
   m->committed_transport = w.transport;
   target = w.hz;
   if (w.is_step) {
-    if (m->step_left == 0u && m->step_hz == 0u) {
+    if (!m->use_hw_pulses && m->step_left == 0u && m->step_hz == 0u) {
       m->step_active = 0u;
       finish_stopped(m);
       return;
     }
     /* Decel when staying at this speed (or speeding up) would finish past
      * the budget. After the budget is spent, keep slowing to 0 Hz with no
-     * further pulses so the stop itself is still a ramp. */
+     * further pulses so the stop itself is still a ramp. On the board the
+     * hardware budget is the one that finishes the STEP, so stay at least
+     * at the 16 Hz floor until that IRQ reports done. */
     if (m->step_left == 0u ||
         pulses_commit(m->step_hz, m->pulse_acc, 0u) >= m->step_left ||
         pulses_commit(m->step_hz, m->pulse_acc, w.hz) > m->step_left) {
@@ -536,8 +580,12 @@ static void service_motion(panel_motor_t *m)
   }
 
   ramp_toward(m, target);
+  if (m->use_hw_pulses && m->step_active && !m->hw_step_done &&
+      m->step_hz < MOTOR_MIN_STEP_HZ) {
+    m->step_hz = MOTOR_MIN_STEP_HZ;
+  }
   emit_pulses(m);
-  if (w.is_step && m->step_left == 0u && m->step_hz == 0u) {
+  if (!m->use_hw_pulses && w.is_step && m->step_left == 0u && m->step_hz == 0u) {
     m->step_active = 0u;
     finish_stopped(m);
   }
@@ -547,7 +595,8 @@ static void publish(panel_motor_t *m)
 {
   uint32_t fps;
 
-  m->pulses_enabled = (m->step_hz > 0u && !m->fault_latched) ? 1u : 0u;
+  m->pulses_enabled = (m->step_hz > 0u && !m->fault_latched &&
+                       !(m->use_hw_pulses && m->hw_step_done)) ? 1u : 0u;
   m->dir_asserted = (m->phase != MOTOR_PHASE_STOPPED) ? 1u : 0u;
   {
     int32_t rel = m->pulse_pos - m->frame_origin;

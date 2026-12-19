@@ -159,8 +159,10 @@ Bench rules (`BENCH_SIM_TENSION` is 1; there is no dancer input yet):
    not resume. The shaft moves again only after a later frame whose
    transport is STOP (the panel sends that after a link loss; the
    operator then presses play). Turning the preview lamp on, or
-   releasing tension, while the shaft is moving latches the same way.
-   The tension timer starts again once the link is back.
+   releasing tension, while the panel is asking for play or fast wind
+   latches the same way, even if the shaft has not started yet. Lamp
+   off or tension back on does not resume that request. The tension
+   timer starts again once the link is back.
 5. `PF14` high stops TIM1 on that tick (no ramp), latches `fault`, and
    lights LD3. B1 clears the latch only after `PF14` is low again, and
    the motor stays stopped.
@@ -171,14 +173,16 @@ Bench rules (`BENCH_SIM_TENSION` is 1; there is no dancer input yet):
    panel sends STOP before STEP) and then runs the exact pulse count.
    A duplicate `seq` does nothing.
 
-The frame counter is the signed pulse account divided by 250. Telemetry
+The frame counter is the signed TIM1 pulse count divided by 250
+(host tests use the software account of the same pulses). Telemetry
 `fps_x100` is `(step_hz × 100) / 250` (0 when still). `panel_rx` is the
 count of good `PANEL_STATE` frames, modulo 256, and it is in every
 telemetry frame. STEP, COUNTER_RESET, and a bad CRC do not advance it.
 While the panel still hears telemetry but `panel_rx` stops changing for
 1 s, it treats the panel-to-motor wire as broken, shows LINK LOST, and
-latches STOP. TIM1 is programmed to that same `step_hz`, so the shaft
-follows the account.
+latches STOP. TIM1 runs at `step_hz`. A STEP stays on until the update
+IRQ has counted `|frames| × 250` pulses; the last period is blanked so
+the stop does not leave a short extra pulse.
 
 ## DIP switches and rpm
 
@@ -202,7 +206,7 @@ The firmware does not read the switches.
 | `motion/panel_motor.c` | Link timeout, tension timer, ramps, STEP budget, ALM latch, telemetry fields. No HAL. |
 | `motion/motor_pwm.c` | 16-bit PSC/ARR/CCR for ~50% duty and a minimum pulse width. No HAL. |
 | `Core/Src/panel_link.c` | UART4 ring, `HAL_UART_Receive_IT`, error rearm, telemetry TX. |
-| `Core/Src/motor_hw.c` | TIM1, the open-drain pins, LEDs, the 4 Hz log. |
+| `Core/Src/motor_hw.c` | TIM1 pulse count and STEP budget, the open-drain pins, LEDs, the 4 Hz log. |
 | `Core/Src/main.c` | Clock (HSE bypass, 216 MHz, overdrive), 1 ms loop. |
 | `Core/Src/stm32f7xx_hal_msp.c` | USART3 and UART4 clocks, pins, `UART4_IRQn`. |
 | `test/` | Host build of `motion/` (`make test`). |
