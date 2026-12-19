@@ -3,6 +3,8 @@
 #ifndef GATE_ENCODER_H
 #define GATE_ENCODER_H
 
+#include "gate_z.h"
+
 #include <stdint.h>
 
 #define GATE_ENCODER_PPR           2500

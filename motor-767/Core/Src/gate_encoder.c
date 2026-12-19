@@ -1,4 +1,5 @@
 #include "gate_encoder.h"
+#include "gate_z.h"
 #include "main.h"
 
 extern TIM_HandleTypeDef htim3;
@@ -9,11 +10,7 @@ extern TIM_HandleTypeDef htim3;
  * both update the same prev/pos pair. */
 static volatile uint16_t enc_prev;
 static volatile int32_t enc_pos;
-static volatile uint32_t enc_z_count;
-static volatile int32_t enc_last_z_pos;
-static volatile int32_t enc_prev_z_pos;
-static volatile int32_t enc_counts_per_rev;
-static volatile uint8_t enc_have_z;
+static gate_z_t enc_z;
 
 static int32_t rpm_x100;
 static int32_t rpm_pos;
@@ -73,11 +70,7 @@ void gate_encoder_init(void)
   __HAL_TIM_SET_COUNTER(&htim3, 0);
   enc_prev = 0;
   enc_pos = 0;
-  enc_z_count = 0;
-  enc_last_z_pos = 0;
-  enc_prev_z_pos = 0;
-  enc_counts_per_rev = 0;
-  enc_have_z = 0;
+  gate_z_init(&enc_z);
   encoder_unlock(primask);
 
   rpm_x100 = 0;
@@ -101,11 +94,7 @@ void gate_encoder_zero(void)
   __HAL_TIM_SET_COUNTER(&htim3, 0);
   enc_prev = 0;
   enc_pos = 0;
-  enc_z_count = 0;
-  enc_last_z_pos = 0;
-  enc_prev_z_pos = 0;
-  enc_counts_per_rev = 0;
-  enc_have_z = 0;
+  gate_z_init(&enc_z);
   rpm_pos = 0;
   rpm_x100 = 0;
   rpm_ms = HAL_GetTick();
@@ -130,17 +119,17 @@ uint16_t gate_encoder_raw_cnt(void)
 
 uint32_t gate_encoder_z_count(void)
 {
-  return enc_z_count;
+  return enc_z.z_count;
 }
 
 int32_t gate_encoder_last_z_pos(void)
 {
-  return enc_last_z_pos;
+  return enc_z.last_z_pos;
 }
 
 int32_t gate_encoder_counts_per_rev(void)
 {
-  return enc_counts_per_rev;
+  return enc_z.counts_per_rev;
 }
 
 int32_t gate_encoder_rpm_x100(void)
@@ -162,12 +151,8 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
    * position at this index pulse. */
   primask = encoder_lock();
   encoder_unwrap_locked();
-  enc_z_count++;
-  if (enc_have_z) {
-    enc_counts_per_rev = enc_pos - enc_prev_z_pos;
-  }
-  enc_prev_z_pos = enc_pos;
-  enc_last_z_pos = enc_pos;
-  enc_have_z = 1u;
+  /* PD14 has no timer input filter. After a real index, ignore later
+   * rising edges until the shaft has moved GATE_ENC_Z_MIN_COUNTS. */
+  (void)gate_z_on_edge(&enc_z, enc_pos);
   encoder_unlock(primask);
 }

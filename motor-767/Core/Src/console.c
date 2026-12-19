@@ -38,7 +38,10 @@ static void console_write(const char *text, uint16_t len)
       return;
     }
   }
-  (void)HAL_UART_Transmit(&huart3, (uint8_t *)text, len, 40);
+  /* 115200 8N1 is about 11.5 bytes/ms. Help is ~544 bytes (~47 ms).
+   * A 40 ms cap truncated that reply around byte 464. */
+  (void)HAL_UART_Transmit(&huart3, (uint8_t *)text, len,
+                          ((uint32_t)len / 8U) + 50U);
 }
 
 static void console_puts(const char *text)

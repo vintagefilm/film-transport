@@ -223,6 +223,7 @@ The firmware does not read the switches.
 | `motion/link_frame.c` | CRC-8 frames: chunked parse, resync, encode. No HAL. |
 | `motion/panel_motor.c` | Link timeout, tension timer, ramps, STEP budget, ALM latch, telemetry fields. No HAL. |
 | `motion/motor_pwm.c` | 16-bit PSC/ARR/CCR for ~50% duty and a minimum pulse width. No HAL. |
+| `motion/gate_z.c` | Z-index latch and 500-count ringing blanking. No HAL. |
 | `Core/Src/panel_link.c` | UART4 ring, `HAL_UART_Receive_IT`, error rearm, telemetry TX. |
 | `Core/Src/motor_hw.c` | TIM1 pulse count and STEP budget, the open-drain pins, LEDs, the 4 Hz log. |
 | `Core/Src/gate_encoder.c` | TIM3 32-bit unwrap, Z-index revolution count, `EXTI15_10`. |
@@ -258,7 +259,9 @@ USART3, 115200 8N1. These commands do not go out on UART4.
 `pos` is the unwrapped signed 32-bit count. `raw_cnt` is the 16-bit
 `TIM3` counter. One full shaft turn is `±10000` counts. The first Z
 pulse after boot or `enc zero` only latches `last_z_pos`; the next Z
-fills `counts_per_rev`. While `enc stream` is running, the 4 Hz motor
+fills `counts_per_rev`. After a latched Z, further `EXTI14` edges
+closer than `GATE_ENC_Z_MIN_COUNTS` (500) are treated as ringing and
+ignored. While `enc stream` is running, the 4 Hz motor
 status line pauses so the two printers do not mix.
 
 ## Bench notes

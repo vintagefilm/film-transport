@@ -23,7 +23,8 @@ APP_SRCS = Core/Src/main.c \
            Core/Src/sysmem.c \
            motion/link_frame.c \
            motion/panel_motor.c \
-           motion/motor_pwm.c
+           motion/motor_pwm.c \
+           motion/gate_z.c
 
 HAL_SRCS = $(HAL)/Src/stm32f7xx_hal.c \
            $(HAL)/Src/stm32f7xx_hal_cortex.c \
