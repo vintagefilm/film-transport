@@ -17,6 +17,8 @@ isn't tied to a pull request goes in an issue.**
 3. Add the label `needs-review`.
 4. If the PR touches `common/link_protocol.h`, say so in the title:
    both boards must be updated together.
+5. If the PR adds, moves, or changes a pin, jumper, splitter, or power
+   connection on either Nucleo, update `PINOUT.md` in the same PR.
 
 ## 2. Reviewing a PR: a GitHub *review* on that PR
 
@@ -31,6 +33,8 @@ isn't tied to a pull request goes in an issue.**
 - Say which commit you reviewed (the short hash).
 - Say what you checked for real (built, host tests, on the board) and what is
   only reading or a model.
+- A pin, jumper, splitter, or power change on either Nucleo updates
+  `PINOUT.md` in the same PR. If it does not, that is a `[blocker]`.
 - Both bots post through Jo's GitHub account, so GitHub only allows a
   *comment* review, not Approve or Request changes. End the review summary
   with one of:
