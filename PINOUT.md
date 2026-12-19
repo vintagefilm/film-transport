@@ -38,7 +38,8 @@ Connector numbers below were checked against the firmware in this repo and, for 
 
 ### Jumpers and do-not-use pins
 
-- **`JP6` must be OFF.** UM1974 Table 11: `PA7` is Ethernet “RMII RX Data Valid”. `JP6` ON connects that PHY signal; `JP6` OFF releases `PA7` for the Zio header. DS11532 Table 13 calls the same alternate function `ETH_RMII_CRS_DV` (AF11). `JP6` OFF is what lets `TIM3_CH2` use `PA7`. UM1974 Table 19 footnote 2: with `JP6` ON, `PA7` is also tied to `CN9` pin 15. Encoder 1 B uses **`CN7-14` only**.
+- **`JP6` stays ON.** Ethernet RMII on `PA7` is preserved. UM1974 Table 11: `PA7` is Ethernet “RMII RX Data Valid”, and `JP6` ON is the Ethernet configuration. DS11532 Table 13 calls the same alternate function `ETH_RMII_CRS_DV` (AF11). UM1974 Table 19 footnote 2: with `JP6` ON, `PA7` is also tied to `CN9` pin 15. Encoder 1 does not use `PA7`, `CN7-14`, or `CN9-15`. All three encoders need **zero jumper changes**.
+- **`PA6` (`CN7-12`) and `PA7` (`CN7-14`) are no longer used by Encoder 1.** `PA7` stays with Ethernet while `JP6` is ON.
 - **`CN7-10` (`PA5`, D13) is `TTa` — 3.3 V only. Do not use it for 5 V signals.** DS11532 Table 11. Default solder bridges leave the green LED on `PB0` (`SB120` ON, `SB119` OFF), so `PA5` is not the LED, and it is still forbidden for 5 V.
 - **`CN10-9` is `PC2` (A7), not ground.** Signal ground on this header is **`CN10-5`** (inner-row GND). UM1974 Table 19 also has GND on `CN10-17`, `CN10-22`, and `CN10-27`.
 - Do not wire the morpho pads.
@@ -81,19 +82,19 @@ Zio pin checked against UM1974 Rev 11 Table 19 and `motor-767/` (`motor-767.ioc`
 
 ### Assigned / planned bench wiring (verified 5 V-tolerant `FT` pins)
 
-These pins are **not in `motor-767.ioc` yet**. Zio numbers are UM1974 Table 19. `FT` is DS11532 Table 11. Alternate functions are DS11532 Table 13. Default `SB121` ON / `SB122` OFF leaves `CN7-14` connected to `PA7`.
+These pins are **not in `motor-767.ioc` yet**. Zio numbers are UM1974 Table 19. `FT` is DS11532 Table 11. Alternate functions are DS11532 Table 13. `SB121` ON / `SB122` OFF stay at the default, so `CN7-14` stays `PA7` for Ethernet. Encoder 1 B is `CN7-13`, which Table 19 connects directly to `PB5`.
 
 | Zio Pin | MCU Pin | Peripheral / Mode | Connected To | Wire / Notes | Status |
 |---|---|---|---|---|---|
-| `CN7-12` | `PA6` (`FT`) | `TIM3_CH1` AF2, single-ended | Encoder 1 A, Gate Idler, green | `CALT GHS38-06G2500BML5`. `A-` heat-shrunk, not connected. | Planned |
-| `CN7-14` | `PA7` (`FT`) | `TIM3_CH2` AF2, single-ended | Encoder 1 B, white | **`JP6` OFF.** Use this pin, not `CN9-15`. `B-` heat-shrunk. | Planned |
-| `CN7-16` | `PD14` (`FT`) | GPIO `EXTI14` | Encoder 1 Z, yellow | Index. `Z-` heat-shrunk. `PD14` can also be `TIM4_CH3` AF2; this assignment is the EXTI input. | Planned |
+| `CN7-19` | `PB4` (`FT`) | `TIM3_CH1` AF2, single-ended | Encoder 1 A, Gate Idler, green | `CALT GHS38-06G2500BML5`. UM1974 Table 19: `CN7-19` is D25 / `PB4`. DS11532 Table 11: `PB4` is `FT`. At reset `PB4` is `NJTRST` (DS11532 Table 11 and Table 13 AF0). HAL / CubeMX remaps it to `TIM3_CH1` AF2. `A-` heat-shrunk, not connected. | Planned |
+| `CN7-13` | `PB5` (`FT`) | `TIM3_CH2` AF2, single-ended | Encoder 1 B, white | UM1974 Table 19: `CN7-13` is D22 / `PB5`, connected directly to `PB5`. DS11532 Table 11: `PB5` is `FT`. `SB121`/`SB122` stay default and only switch `CN7-14` (D11). `B-` heat-shrunk. | Planned |
+| `CN7-16` | `PD14` (`FT`) | GPIO `EXTI14` | Encoder 1 Z, yellow | Unchanged. Index. `Z-` heat-shrunk. `PD14` can also be `TIM4_CH3` AF2; this assignment is the EXTI input. | Planned |
 | `CN8-9` | `+5V` | 5 V output | Encoder 1 `+5V`, red | WAGO splitter already on `CN8-9`. Single-encoder bench only (≤150 mA). Three encoders use the external 5 V rule above. | Planned (1-enc bench) |
 | `CN7-8` | GND | Ground | Encoder 1 GND, black | Verified GND, in use for the Encoder 1 bench test. | In use |
 | `CN10-21` | `PD12` (`FT`) | `TIM4_CH1` AF2 | Encoder 2 A, Dancer | Single-ended. | Planned |
 | `CN10-19` | `PD13` (`FT`) | `TIM4_CH2` AF2 | Encoder 2 B, Dancer | Single-ended. | Planned |
 | `CN10-23` | `PD11` (`FT`) | GPIO EXTI (optional Z) | Encoder 2 Z, Dancer | Optional. No timer AF on AF2 for `PD11`. | Planned, optional |
-| `CN7-1` | `PC6` (`FT`) | `TIM8_CH1` AF3 | Encoder 3 A, Dancer | `PC6` is also `TIM3_CH1` AF2. Encoder 3 uses AF3. Encoder 1 owns `TIM3`. | Planned |
+| `CN7-1` | `PC6` (`FT`) | `TIM8_CH1` AF3 | Encoder 3 A, Dancer | `PC6` is also `TIM3_CH1` AF2. Encoder 3 uses AF3. Encoder 1 owns `TIM3` on `PB4`/`PB5`. | Planned |
 | `CN7-11` | `PC7` (`FT`) | `TIM8_CH2` AF3 | Encoder 3 B, Dancer | `PC7` is also `TIM3_CH2` AF2. Encoder 3 uses AF3. | Planned |
 | `CN7-3` | `PB15` (`FT`) | GPIO EXTI (optional Z) | Encoder 3 Z, Dancer | Optional. `PB15` is also `TIM8_CH3N` AF3; leave that channel off so the index pin stays GPIO. | Planned, optional |
 | `CN9-25` | `PD0` (`FT`) | `CAN1_RX` AF9 | `SN65HVD230` RX → CubeMars GL60 II | UM1974 function column: `CAN_RX` / `CAN_1`. | Planned |
