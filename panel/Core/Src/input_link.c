@@ -16,8 +16,8 @@ typedef struct
 } bus_t;
 
 static bus_t buses[INPUT_BUSES] = {
-  { I2C3, GPIOC, GPIO_PIN_0,  GPIO_PIN_1,  GPIO_AF4_I2C3 },   /* PC0 SCL (CN9-11), PC1 SDA (CN9-9)   */
-  { I2C4, GPIOF, GPIO_PIN_14, GPIO_PIN_15, GPIO_AF4_I2C4 },   /* PF14 SCL (CN10-8), PF15 SDA (CN10-12) */
+  { .instance = I2C3, .port = GPIOC, .scl = GPIO_PIN_0,  .sda = GPIO_PIN_1,  .af = GPIO_AF4_I2C3 },   /* PC0 SCL (CN9-11), PC1 SDA (CN9-9)   */
+  { .instance = I2C4, .port = GPIOF, .scl = GPIO_PIN_14, .sda = GPIO_PIN_15, .af = GPIO_AF4_I2C4 },   /* PF14 SCL (CN10-8), PF15 SDA (CN10-12) */
 };
 static bus_t *bus;   /* the bus the seesaw calls below talk to */
 static void bus_init(bus_t *b);
@@ -246,6 +246,7 @@ typedef struct
 } board_t;
 
 #define SLOTS (INPUT_BUSES * ADDR_COUNT)   /* slot = bus * 16 + (address - 0x30) */
+#define NO_SLOT 0xFFu
 static board_t boards[SLOTS];
 
 static uint8_t slot_addr(uint8_t s) { return (uint8_t)(ADDR_FIRST + s % ADDR_COUNT); }
@@ -261,21 +262,29 @@ static int board_start(uint8_t s, board_t *b)
   if (ss_read32(addr, SS_STATUS, SS_STATUS_VERSION, &version) != 0) return -1;
   uint16_t product = (uint16_t)(version >> 16);
   input_link.product[s] = product;
+  uint32_t bulk;
   b->shown = 0xFFFFFFFFu;
-  b->sw_was = 0;
-  b->keys_was = 0;
   if (product == SEESAW_PRODUCT_NEOKEY_1X4)
   {
-    if (input_pins(addr, KEY_MASK) || neo_setup(addr, KEY_NEO_PIN, 12)) return -1;
+    if (input_pins(addr, KEY_MASK) || neo_setup(addr, KEY_NEO_PIN, 12) ||
+        ss_read32(addr, SS_GPIO, SS_GPIO_BULK, &bulk)) return -1;
+    /* A key already down when the board (re)appears is not a press. */
+    b->keys_was = (uint8_t)((~bulk & KEY_MASK) >> 4);
     b->type = BOARD_KEYS;
   }
-  else
+  else if (product == SEESAW_PRODUCT_ENCODER || product == SEESAW_PRODUCT_ENCODER_PCB)
   {
     uint32_t pos0;
     if (input_pins(addr, DIAL_SW) || neo_setup(addr, DIAL_NEO_PIN, 3) ||
-        ss_read32(addr, SS_ENCODER, SS_ENC_POSITION, &pos0)) return -1;
+        ss_read32(addr, SS_ENCODER, SS_ENC_POSITION, &pos0) ||
+        ss_read32(addr, SS_GPIO, SS_GPIO_BULK, &bulk)) return -1;
     b->last_raw = (int32_t)pos0;
+    b->sw_was = (bulk & DIAL_SW) ? 0 : 1;   /* knob already down: not a press */
     b->type = BOARD_DIAL;
+  }
+  else
+  {
+    return -1;   /* some other seesaw board: leave it alone */
   }
   return 0;
 }
@@ -300,6 +309,16 @@ static uint8_t discover(uint8_t busno)
     bus_init(bus);
   }
   return answered;
+}
+
+/* Which board slot holds each role (NO_SLOT = none). Kept between rounds. */
+static uint8_t key_idx[INPUT_MAX_KEY_BOARDS] = { NO_SLOT, NO_SLOT, NO_SLOT };
+static uint8_t dial_idx[2] = { NO_SLOT, NO_SLOT };
+
+static uint8_t in_role(const uint8_t *roles, uint8_t n, uint8_t s)
+{
+  for (uint8_t i = 0; i < n; i++) if (roles[i] == s) return 1;
+  return 0;
 }
 
 static void drop(uint8_t s)
@@ -327,20 +346,34 @@ static void input_task(void *arg)
       input_link.scan_count = (uint8_t)(discover(0) + discover(1));
     }
 
-    /* Sort the boards into key boards and dials: left bus first, then by
-     * address. So the left NeoKey is keys 1..4 and the left dial is dial A. */
-    uint8_t key_n = 0, dial_n = 0;
-    uint8_t key_idx[INPUT_MAX_KEY_BOARDS], dial_idx[2];
+    /* Each role (keys 1..4, 5..8, 9..12, dial A, dial B) belongs to the board
+     * that first took it, until that board drops off. A board that drops, or
+     * one plugged in later, never moves another board out of its role.
+     * New boards fill empty roles by bus: left bus keys 1..4 and dial A
+     * (framing), right bus keys 5..8 and dial B (exposure); a second NeoKey
+     * on either bus gets keys 9..12. */
+    for (uint8_t k = 0; k < INPUT_MAX_KEY_BOARDS; k++)
+      if (key_idx[k] != NO_SLOT && boards[key_idx[k]].type != BOARD_KEYS) key_idx[k] = NO_SLOT;
+    for (uint8_t d = 0; d < 2; d++)
+      if (dial_idx[d] != NO_SLOT && boards[dial_idx[d]].type != BOARD_DIAL) dial_idx[d] = NO_SLOT;
     for (uint8_t s = 0; s < SLOTS; s++)
     {
-      if (boards[s].type == BOARD_KEYS && key_n < INPUT_MAX_KEY_BOARDS) key_idx[key_n++] = s;
-      if (boards[s].type == BOARD_DIAL && dial_n < 2) dial_idx[dial_n++] = s;
+      uint8_t b = (uint8_t)(s / ADDR_COUNT);
+      if (boards[s].type == BOARD_KEYS && !in_role(key_idx, INPUT_MAX_KEY_BOARDS, s))
+      {
+        if (key_idx[b] == NO_SLOT) key_idx[b] = s;
+        else if (key_idx[2] == NO_SLOT) key_idx[2] = s;
+      }
+      if (boards[s].type == BOARD_DIAL && !in_role(dial_idx, 2, s) && dial_idx[b] == NO_SLOT) dial_idx[b] = s;
     }
+    uint8_t key_n = 0;
+    for (uint8_t k = 0; k < INPUT_MAX_KEY_BOARDS; k++) if (key_idx[k] != NO_SLOT) key_n++;
 
     uint16_t held = 0;
-    for (uint8_t k = 0; k < key_n; k++)
+    for (uint8_t k = 0; k < INPUT_MAX_KEY_BOARDS; k++)
     {
       uint8_t s = key_idx[k];
+      if (s == NO_SLOT) continue;
       uint8_t addr = slot_addr(s);
       uint32_t bulk;
       bus = slot_bus(s);
@@ -363,9 +396,10 @@ static void input_task(void *arg)
     }
     input_link.keys = held;
 
-    for (uint8_t d = 0; d < dial_n; d++)
+    for (uint8_t d = 0; d < 2; d++)
     {
       uint8_t s = dial_idx[d];
+      if (s == NO_SLOT) continue;
       uint8_t addr = slot_addr(s);
       uint32_t raw, bulk;
       bus = slot_bus(s);
@@ -394,12 +428,12 @@ static void input_task(void *arg)
     if (key_n) present |= INPUT_PRESENT_KEYS;
     for (uint8_t d = 0; d < 2; d++)
     {
-      input_link.dial_addr[d] = d < dial_n ? slot_tag(dial_idx[d]) : 0;
-      if (d < dial_n) present |= (uint8_t)(INPUT_PRESENT_DIAL_A << d);
+      input_link.dial_addr[d] = dial_idx[d] != NO_SLOT ? slot_tag(dial_idx[d]) : 0;
+      if (dial_idx[d] != NO_SLOT) present |= (uint8_t)(INPUT_PRESENT_DIAL_A << d);
     }
     for (uint8_t k = 0; k < INPUT_MAX_KEY_BOARDS; k++)
     {
-      input_link.key_addr[k] = k < key_n ? slot_tag(key_idx[k]) : 0;
+      input_link.key_addr[k] = key_idx[k] != NO_SLOT ? slot_tag(key_idx[k]) : 0;
     }
     input_link.present = present;
 

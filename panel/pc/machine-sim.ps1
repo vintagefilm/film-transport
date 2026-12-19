@@ -3,7 +3,11 @@
 # The panel sends the same frames on USART1 (the ST-LINK USB serial port) as on
 # the machine wire, so this script can answer in the machine's place: it reads
 # PANEL_STATE and STEP, runs a pretend film transport, and sends TELEMETRY back
-# ten times a second. Protocol: see Core/Inc/machine_link.h.
+# ten times a second. Protocol: common/link_protocol.h. It keeps the same rules
+# as the motor board: the film moves only with tension taut and the lamp off;
+# a link loss, the lamp going on or tension going off latches a stop that only
+# a STOP from the panel clears (so does power-up); STEP is refused while
+# stopped by a rule.
 #
 #   powershell -ExecutionPolicy Bypass -File pc\machine-sim.ps1 [-Port COM5] [-Fps 24]
 param([string]$Port = '', [double]$Fps = 24.0, [int]$FastSpeed = 8)
@@ -58,7 +62,7 @@ $sp.ReadTimeout = 50
 $sp.Open()
 Write-Host "Machine simulator on $Port at $Fps fps. Ctrl-C to stop."
 
-$transport = 0; $tensionWanted = $false; $tensionAt = 0.0; $tensioned = $false; $lampOn = $false; $framing = 0; $exposure = 500; $frame = 0.0; $panelSeen = $false; $runFps = $Fps; $rate = 0.0; $lastResetSeq = -1; $panelRx = 0
+$transport = 0; $tensionWanted = $false; $tensionAt = 0.0; $tensioned = $false; $lampOn = $false; $framing = 0; $exposure = 500; $frame = 0.0; $panelSeen = $false; $runFps = $Fps; $rate = 0.0; $lastResetSeq = -1; $panelRx = 0; $lastStateAt = 0.0; $linkLost = $false; $hold = $true
 $buf = New-Object System.Collections.Generic.List[byte]
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $lastTick = 0.0; $lastSend = 0.0; $lastStepSeq = -1
@@ -80,11 +84,17 @@ try {
 
       if ($type -eq 0x10 -and $len -ge 6) {
         $panelRx = ($panelRx + 1) % 256
-        $t = $p[1]; $fr = [BitConverter]::ToInt16($p, 2); $ex = [BitConverter]::ToUInt16($p, 4)
+        $lastStateAt = $clock.Elapsed.TotalSeconds
+        if ($linkLost) { $linkLost = $false; Write-Host ('{0:HH:mm:ss}  link back (stays stopped until the panel sends STOP)' -f (Get-Date)) }
+        $t = $p[1]; if ($t -ge $names.Count) { $t = 0 }
+        if ($t -eq 0 -and $hold) { $hold = $false }
+        $fr = [BitConverter]::ToInt16($p, 2); $ex = [BitConverter]::ToUInt16($p, 4)
         $tw = ($len -ge 7) -and (($p[6] -band 1) -ne 0)
         $lw = ($len -ge 7) -and (($p[6] -band 2) -ne 0)
         if ($len -ge 8 -and $p[7] -gt 0 -and $p[7] -ne $runFps) { $runFps = [double]$p[7]; Write-Host ('{0:HH:mm:ss}  panel: RUN SPEED {1} fps' -f (Get-Date), $runFps) }
+        if ($lw -and -not $lampOn) { $hold = $true }
         if ($lw -ne $lampOn) { $lampOn = $lw; Write-Host ('{0:HH:mm:ss}  panel: PREVIEW LAMP {1}' -f (Get-Date), $(if ($lw) { 'ON' } else { 'OFF' })) }
+        if ($tensionWanted -and -not $tw) { $hold = $true; $tensioned = $false }
         if ($tw -ne $tensionWanted) { $tensionWanted = $tw; $tensionAt = $clock.Elapsed.TotalSeconds + 1.0; Write-Host ('{0:HH:mm:ss}  panel: TENSION {1}' -f (Get-Date), $(if ($tw) { 'ON' } else { 'OFF' })) }
         if (-not $panelSeen -or $t -ne $transport -or $fr -ne $framing -or $ex -ne $exposure) {
           $transport = $t; $framing = $fr; $exposure = $ex; $panelSeen = $true
@@ -99,16 +109,26 @@ try {
         if ($p[0] -ne $lastStepSeq) {
           $lastStepSeq = $p[0]
           $steps = [int]$p[1]; if ($steps -gt 127) { $steps -= 256 }
-          $frame += $steps
-          Write-Host ('{0:HH:mm:ss}  panel: STEP {1:+0;-0}  -> frame {2}' -f (Get-Date), $steps, [int]$frame)
+          if (-not $tensioned -or $lampOn -or $hold -or $linkLost) {
+            Write-Host ('{0:HH:mm:ss}  panel: STEP {1:+0;-0}  refused (no tension, lamp on, or stopped by a rule)' -f (Get-Date), $steps)
+          } else {
+            $frame += $steps
+            Write-Host ('{0:HH:mm:ss}  panel: STEP {1:+0;-0}  -> frame {2}' -f (Get-Date), $steps, [int]$frame)
+          }
         }
       }
     }
 
     # ---- run the transport
     $now = $clock.Elapsed.TotalSeconds
-    # the machine refuses to move the film without tension or with the preview lamp on
-    $moving = $speed[$transport]; if (-not $tensioned -or $lampOn) { $moving = 0 }
+    # no PANEL_STATE for 1 s: stop, drop tension, and stay stopped until a STOP
+    if ($panelSeen -and -not $linkLost -and $now - $lastStateAt -ge 1.0) {
+      $linkLost = $true; $hold = $true; $tensioned = $false; $tensionWanted = $false
+      Write-Host ('{0:HH:mm:ss}  LINK LOST: no PANEL_STATE for 1 s, stopped' -f (Get-Date))
+    }
+    # the machine refuses to move the film without tension, with the preview lamp on,
+    # or while a stop is latched
+    $moving = $speed[$transport]; if (-not $tensioned -or $lampOn -or $hold -or $linkLost) { $moving = 0 }
     # PLAY runs at the speed set on the panel; fast wind is FastSpeed x the base fps
     $rate = if ([math]::Abs($moving) -eq 1) { $moving * $runFps } else { $moving * $Fps }
     $frame += $rate * ($now - $lastTick)
@@ -127,7 +147,9 @@ try {
       $fpsX100 = [int]([math]::Abs($rate) * 100)
       if ($fpsX100 -gt 65535) { $fpsX100 = 65535 }
       $pl = New-Object System.Collections.Generic.List[byte]
-      $pl.Add(1); $pl.Add([byte]$transport)
+      # transport: what the film is actually doing, not what was asked
+      $actual = if ($moving -ne 0) { $transport } elseif ($transport -eq 1) { 1 } else { 0 }
+      $pl.Add(1); $pl.Add([byte]$actual)
       $pl.AddRange([BitConverter]::GetBytes([uint16]$flags))
       $pl.AddRange([BitConverter]::GetBytes([int32][math]::Floor($frame)))
       $pl.AddRange([BitConverter]::GetBytes([uint16]$fpsX100))

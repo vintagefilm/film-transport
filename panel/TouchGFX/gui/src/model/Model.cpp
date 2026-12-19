@@ -56,7 +56,6 @@ const KeyBinding& keyBinding(uint8_t i)
 }
 
 const uint32_t HOLD_MS = 450;          /* longer than this is a hold */
-const uint32_t LINK_TIMEOUT_MS = 1000; /* no frame for this long = no machine */
 const int16_t FRAMING_STEP = 1;        /* per encoder detent */
 const int16_t EXPOSURE_STEP = 10;      /* 1.0 % per encoder detent */
 
@@ -65,14 +64,6 @@ int32_t accelerate(int32_t detents)
 {
     int32_t a = detents < 0 ? -detents : detents;
     return a >= 3 ? detents * 5 : detents;
-}
-
-uint32_t dim(uint32_t rgb, uint8_t shift)
-{
-    uint32_t r = ((rgb >> 16) & 0xFFu) >> shift;
-    uint32_t g = ((rgb >> 8) & 0xFFu) >> shift;
-    uint32_t b = (rgb & 0xFFu) >> shift;
-    return (r << 16) | (g << 8) | b;
 }
 }
 
@@ -113,9 +104,9 @@ uint8_t Model::lookFor(uint8_t action, uint8_t transport, uint8_t stoppedFrom)
 }
 
 Model::Model()
-    : modelListener(0), transportState(TRANSPORT_STOP), direction(1),
+    : modelListener(0), transportState(TRANSPORT_STOP),
       framingPos(0), exposureLevel(500), present(0), started(false),
-      heldKeys(0), holdPending(0), tensionOn(false), lampOn(false), fpsIndex(4), lastStopped(TRANSPORT_STOP), linkAlive(false), lastTelemetry(0)
+      heldKeys(0), holdPending(0), tensionOn(false), lampOn(false), fpsIndex(4), lastStopped(TRANSPORT_STOP), linkAlive(false), linkSource(0), lastTelemetry(0)
 {
     lastDialPos[0] = 0;
     lastDialPos[1] = 0;
@@ -271,26 +262,35 @@ void Model::readDials()
 
 void Model::readMachine(uint32_t now)
 {
-    bool alive = machine_link.rx_frames != 0 && (now - machine_link.last_rx_tick) < LINK_TIMEOUT_MS;
-    if (alive && machine_link.echo_seen && (now - machine_link.echo_tick) >= LINK_TIMEOUT_MS)
+    bool alive = machine_link.rx_frames != 0 && (now - machine_link.last_rx_tick) < LINK_LOSS_MS;
+    if (alive && machine_link.echo_seen && (now - machine_link.echo_tick) >= LINK_LOSS_MS)
     {
         alive = false;   /* we hear the machine, but it has stopped hearing us */
     }
     uint32_t count = machine_link.telemetry_count;
     bool first = machine_link.ui_ticks == 1;
-    static uint8_t lastSource = 0;
     uint8_t source = alive ? machine_link.source : 0;
-    if (alive != linkAlive || source != lastSource || first)
+    if (alive != linkAlive || source != linkSource || first)
     {
-        if (!alive && linkAlive && isMoving(transportState))
+        /* Link lost, or a different machine (767 <-> PC stand-in) took over:
+         * stop, and stay stopped. The machine that answers next gets STOP,
+         * not the old PLAY, so nothing starts again until someone presses a
+         * key. A step or counter reset still waiting to go out is dropped. */
+        bool lost = !alive && linkAlive;
+        bool switched = alive && linkAlive && source != linkSource;
+        if (lost || switched)
         {
-            /* Link lost while the film was moving: stop, and stay stopped.
-             * When the machine comes back it gets STOP, not the old PLAY,
-             * so nothing starts again until someone presses a key. */
-            setTransport(TRANSPORT_STOP);
+            if (isMoving(transportState))
+            {
+                setTransport(TRANSPORT_STOP);
+            }
+            __disable_irq();
+            machine_link.step_request = 0;
+            machine_link.reset_request = 0;
+            __enable_irq();
         }
         linkAlive = alive;
-        lastSource = source;
+        linkSource = source;
         board_led_set(0, alive);    /* LD1 green: machine answering */
         board_led_set(2, !alive);   /* LD3 red: no machine          */
         if (modelListener)
@@ -312,6 +312,12 @@ void Model::readMachine(uint32_t now)
 /* The film may only move with tension on and the preview lamp off. */
 uint8_t Model::interlock() const
 {
+    /* No (two-way) link: the screen can't confirm anything, so nothing moves,
+     * even if the motor board can still hear us. */
+    if (!linkAlive)
+    {
+        return BLOCK_NO_LINK;
+    }
     if (!tensionOn)
     {
         return BLOCK_NO_TENSION;
@@ -321,6 +327,14 @@ uint8_t Model::interlock() const
         return BLOCK_LAMP_ON;
     }
     return BLOCK_NONE;
+}
+
+void Model::blocked(uint8_t why)
+{
+    if (modelListener)
+    {
+        modelListener->transportBlocked(why);
+    }
 }
 
 void Model::doAction(uint8_t action)
@@ -340,6 +354,11 @@ void Model::doAction(uint8_t action)
         nextFps();
         return;
     case ACT_COUNTER_RESET:
+        if (!linkAlive)
+        {
+            blocked(BLOCK_NO_LINK);       /* a reset sent later would zero the wrong frame */
+            return;
+        }
         machine_link.reset_request = 1;   /* the motor board keeps the count */
         return;
     /* pressing the key of what is running stops it (always allowed) */
@@ -365,10 +384,7 @@ void Model::doAction(uint8_t action)
     uint8_t block = interlock();
     if (block != BLOCK_NONE)
     {
-        if (modelListener)
-        {
-            modelListener->transportBlocked(block);
-        }
+        blocked(block);
         return;
     }
 
@@ -421,14 +437,6 @@ void Model::setTransport(uint8_t t)
         lastStopped = TRANSPORT_STOP;
     }
     transportState = t;
-    if (t == TRANSPORT_PLAY || t == TRANSPORT_FAST_FWD)
-    {
-        direction = 1;
-    }
-    else if (t == TRANSPORT_PLAY_REV || t == TRANSPORT_FAST_REV)
-    {
-        direction = -1;
-    }
     machine_link.transport = t;
     machine_link.panel_version++;
     board_led_set(1, isMoving(t));   /* LD2 blue: moving */

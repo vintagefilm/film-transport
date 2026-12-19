@@ -5,12 +5,16 @@
  *
  * The boards are found by type, not by fixed address: about once a second the
  * input task looks at 0x30..0x3F on each bus (every address the jumpers on
- * these boards can give), asks each new board for its seesaw product number
- * and sorts it in, left bus first, then by address:
+ * these boards can give) and asks each new board for its seesaw product number:
  *   product 4980        NeoKey 1x4 QT: four keys (pins 4..7), NeoPixels on pin 3.
- *                       Up to INPUT_MAX_KEY_BOARDS; the first = keys 1..4.
- *   any other product   treated as an I2C QT rotary encoder (4991, 5880):
- *                       the first = dial A, the next = dial B.
+ *   product 4991, 5880  I2C QT rotary encoder.
+ *   anything else       ignored.
+ * Each role stays with the board that took it until that board drops off, so
+ * a board dropping off or being plugged in never renumbers another. Empty
+ * roles are filled by bus:
+ *   left bus:  NeoKey = keys 1..4,  encoder = dial A (framing)
+ *   right bus: NeoKey = keys 5..8,  encoder = dial B (exposure)
+ *   a second NeoKey on either bus = keys 9..12.
  * A board that stops answering is dropped and picked up again when it is back,
  * so boards can be plugged in while it runs.
  *
@@ -37,7 +41,9 @@ extern "C" {
 #define INPUT_PRESENT_DIAL_B 0x04u
 #define INPUT_KEY_BOARDS(p)  (((p) >> 4) & 0x3u)
 
-#define SEESAW_PRODUCT_NEOKEY_1X4 4980u
+#define SEESAW_PRODUCT_NEOKEY_1X4   4980u
+#define SEESAW_PRODUCT_ENCODER      4991u   /* I2C QT rotary encoder          */
+#define SEESAW_PRODUCT_ENCODER_PCB  5880u   /* rotary encoder PCB variant     */
 
 /* Field offsets are fixed: verify.ps1 reads this over ST-LINK. */
 typedef struct

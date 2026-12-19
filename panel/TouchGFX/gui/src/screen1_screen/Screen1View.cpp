@@ -75,8 +75,9 @@ void setText(touchgfx::Unicode::UnicodeChar* buf, uint16_t size, const char* s)
 }
 
 Screen1View::Screen1View()
-    : transport(TRANSPORT_STOP), stoppedFrom(TRANSPORT_STOP), machineTransport(0xFF), lastStep(0), linkAlive(false),
-      flashButton(NO_BUTTON), flashTicks(0), counterHold(0), tensionWanted(false), lampWanted(false), blocked(0), machineFlags(0)
+    : tensionWanted(false), lampWanted(false), blocked(0), machineFlags(0),
+      transport(TRANSPORT_STOP), stoppedFrom(TRANSPORT_STOP), machineTransport(0xFF), lastStep(0), linkAlive(false),
+      flashButton(NO_BUTTON), flashTicks(0), counterHold(0)
 {
 }
 
@@ -348,7 +349,9 @@ void Screen1View::showState()
 {
     if (blocked)
     {
-        setText(stateTextBuffer, STATETEXT_SIZE, blocked == Model::BLOCK_NO_TENSION ? "NO TENSION" : "PREVIEW LAMP ON");
+        setText(stateTextBuffer, STATETEXT_SIZE, blocked == Model::BLOCK_NO_TENSION ? "NO TENSION"
+                                                : blocked == Model::BLOCK_NO_LINK ? "LINK LOST"
+                                                : "PREVIEW LAMP ON");
         stateText.setColor(rgb(240, 170, 30));
         stateText.invalidate();
         return;
