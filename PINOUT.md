@@ -1,0 +1,225 @@
+# PINOUT.md
+
+Single source of truth for the pinout of both boards in this repo:
+
+- **NUCLEO-F767ZI** (motor controller) — owned by **Grok / Scanner Build Lab**
+- **NUCLEO-U575ZI-Q** (front panel) — owned by **Claude**
+
+## Standing rule
+
+Both agents read `PINOUT.md` before assigning any pin, drawing any wiring diagram, or changing a peripheral pinout.
+
+Any change to a pin, jumper, splitter, or power connection on either board updates `PINOUT.md` in the same pull request. A pull request that changes one of those and leaves this file stale is not ready to merge (`REVIEWING.md`).
+
+Connector numbers below were checked against the firmware in this repo and, for the F767, against ST **UM1974 Rev 11** Table 19 (NUCLEO-F746ZG / NUCLEO-F756ZG / NUCLEO-F767ZI). A Zio pin that is not in those sources is marked **`TBD (verify)`**. Nothing in this file is a guessed connector number.
+
+5 V tolerance and alternate functions for the F767 come from ST **DS11532 Rev 9** Table 11 (I/O structure) and Table 13 (alternate-function mapping). `FT` is 5 V tolerant. `TTa` is 3.3 V only.
+
+---
+
+## 1. NUCLEO-F767ZI (Motor Controller — Grok / Scanner Build Lab)
+
+### Board and flashing identity
+
+| Item | Value |
+|---|---|
+| Board | NUCLEO-F767ZI, MB1137, STM32F767ZIT6 |
+| Owner | Grok / Scanner Build Lab |
+| ST-LINK serial | `066EFF485753667187252835` |
+| Device ID | `0x451` |
+| Virtual COM port | `COM3`, 115200 8N1 (`USART3` on `PD8` TX / `PD9` RX) |
+| Firmware | STM32 HAL + STM32CubeIDE / CubeMX only. No bare-metal register code. Project: `motor-767/` (`motor-767.ioc`). |
+
+### Physical board constraints
+
+**ST morpho headers `CN11` and `CN12` are unpopulated PCB pads** (no header pins soldered). UM1974 §7.15 ships these as male-header footprints, off by default.
+
+**All bench wiring uses the populated ST Zio female headers `CN7`, `CN8`, `CN9`, and `CN10` only.**
+
+### Jumpers and do-not-use pins
+
+- **`JP6` must be OFF.** UM1974 Table 11: `PA7` is Ethernet “RMII RX Data Valid”. `JP6` ON connects that PHY signal; `JP6` OFF releases `PA7` for the Zio header. DS11532 Table 13 calls the same alternate function `ETH_RMII_CRS_DV` (AF11). `JP6` OFF is what lets `TIM3_CH2` use `PA7`. UM1974 Table 19 footnote 2: with `JP6` ON, `PA7` is also tied to `CN9` pin 15. Encoder 1 B uses **`CN7-14` only**.
+- **`CN7-10` (`PA5`, D13) is `TTa` — 3.3 V only. Do not use it for 5 V signals.** DS11532 Table 11. Default solder bridges leave the green LED on `PB0` (`SB120` ON, `SB119` OFF), so `PA5` is not the LED, and it is still forbidden for 5 V.
+- **`CN10-9` is `PC2` (A7), not ground.** Signal ground on this header is **`CN10-5`** (inner-row GND). UM1974 Table 19 also has GND on `CN10-17`, `CN10-22`, and `CN10-27`.
+- Do not wire the morpho pads.
+
+### Power and splitters (live bench)
+
+`CN8-9` (`+5V`) is **OCCUPIED**. It feeds a WAGO splitter that supplies:
+
+- `iSV57T-180S` `PUL+` / `DIR+` common anode, about 20 mA
+- Encoder 1 `+5V` (red), ≤150 mA, during the single-encoder bench test
+
+That load stays inside the UM1974 USB budget. §7.4.1 and Table 6: with `JP1` OFF the board and its shield may draw **300 mA maximum** from the ST-LINK USB connector. `LD5` lights only above the 500 mA hardware limit; the allowed USB budget is still 300 mA.
+
+**3-encoder power rule.** Three `CALT GHS38-06G2500BML5` encoders draw up to 450 mA, which is over the 300 mA USB limit. They need an external regulated **5.0 V** supply of at least **0.6 A**, with its common ground on **`CN10-5`**. **Never connect that external +5 V to `CN8-9`.** `CN8-9` is an output from the Nucleo when the board is USB-powered. Feeding it from another 5 V supply back-powers the USB rail.
+
+Verified grounds in use:
+
+| Zio pin | In use for |
+|---|---|
+| `CN10-5` | `iSV57T` `ALM+` plug pin 5, and the external 5 V common ground |
+| `CN8-11` | 3-wire `UART4` panel-link ground (`CN8-13` is also GND on UM1974 Table 19; the wire in use is pin 11) |
+| `CN7-8` | Encoder 1 bench-test ground |
+
+### Live verified bench wiring
+
+Zio pin checked against UM1974 Rev 11 Table 19 and `motor-767/` (`motor-767.ioc`, `Core/Inc/main.h`, `Core/Src/main.c`, `Core/Src/stm32f7xx_hal_msp.c`).
+
+| Zio Pin | MCU Pin | Peripheral / Mode | Connected To | Wire / Notes | Status |
+|---|---|---|---|---|---|
+| `CN10-4` | `PE9` (`FT`) | `TIM1_CH1` AF1, open-drain, no pull. Firmware name `PUL-` (STEP). | `iSV57T-180S` `PUL-` | Sinks only. Anode `PUL+` is the `CN8-9` WAGO 5 V. `main.h` also calls this J1-13. | Live |
+| `CN10-2` | `PF13` (`FT`) | GPIO output, open-drain, no pull. Firmware name `DIR-`. | `iSV57T-180S` `DIR-` | Sinks only. Anode `DIR+` is the same `CN8-9` WAGO 5 V. Forward releases the pin; reverse sinks it. `main.h` also calls this J1-15. | Live |
+| `CN10-8` | `PF14` (`FT`) | GPIO input, pull-up. | `iSV57T-180S` `ALM-`, drive plug pin 6 | Low while healthy, high on a latched fault. Firmware treats high as fault. CubeMX label and the `main.h` comment still say `ALM+`; the bench wire is plug pin 6 (`ALM-`). `main.h` also calls this J1-18. | Live |
+| `CN10-5` | GND | Ground | `iSV57T-180S` `ALM+`, drive plug pin 5, and signal ground | Inner-row GND. Also the external 5 V common ground when that supply is used. | Live |
+| `CN8-9` | `+5V` | 5 V output from the Nucleo | WAGO splitter → `PUL+`, `DIR+`, and Encoder 1 `+5V` (single-encoder bench only) | Occupied. About 20 mA for the optos plus ≤150 mA for one encoder. See the 3-encoder rule before adding encoders. | Live, occupied |
+| `CN8-6` | `PC10` (`FT`) | `UART4_TX` AF8, 115200 8N1, 3.3 V | Panel `PC11` RX (`USART3` on the U575) | TX and RX are crossed. Pull-up in `HAL_UART_MspInit`. | Live |
+| `CN8-8` | `PC11` (`FT`) | `UART4_RX` AF8, 115200 8N1, 3.3 V | Panel `PC10` TX (`USART3` on the U575) | Crossed with the row above. | Live |
+| `CN8-11` | GND | Ground | Panel `CN8-11` | Third wire of the panel link. | Live |
+
+`USART3` (`PD8` TX, `PD9` RX, AF7, 115200 8N1) is the ST-LINK virtual COM port on `COM3`. It is not the panel link.
+
+### Assigned / planned bench wiring (verified 5 V-tolerant `FT` pins)
+
+These pins are **not in `motor-767.ioc` yet**. Zio numbers are UM1974 Table 19. `FT` is DS11532 Table 11. Alternate functions are DS11532 Table 13. Default `SB121` ON / `SB122` OFF leaves `CN7-14` connected to `PA7`.
+
+| Zio Pin | MCU Pin | Peripheral / Mode | Connected To | Wire / Notes | Status |
+|---|---|---|---|---|---|
+| `CN7-12` | `PA6` (`FT`) | `TIM3_CH1` AF2, single-ended | Encoder 1 A, Gate Idler, green | `CALT GHS38-06G2500BML5`. `A-` heat-shrunk, not connected. | Planned |
+| `CN7-14` | `PA7` (`FT`) | `TIM3_CH2` AF2, single-ended | Encoder 1 B, white | **`JP6` OFF.** Use this pin, not `CN9-15`. `B-` heat-shrunk. | Planned |
+| `CN7-16` | `PD14` (`FT`) | GPIO `EXTI14` | Encoder 1 Z, yellow | Index. `Z-` heat-shrunk. `PD14` can also be `TIM4_CH3` AF2; this assignment is the EXTI input. | Planned |
+| `CN8-9` | `+5V` | 5 V output | Encoder 1 `+5V`, red | WAGO splitter already on `CN8-9`. Single-encoder bench only (≤150 mA). Three encoders use the external 5 V rule above. | Planned (1-enc bench) |
+| `CN7-8` | GND | Ground | Encoder 1 GND, black | Verified GND, in use for the Encoder 1 bench test. | In use |
+| `CN10-21` | `PD12` (`FT`) | `TIM4_CH1` AF2 | Encoder 2 A, Dancer | Single-ended. | Planned |
+| `CN10-19` | `PD13` (`FT`) | `TIM4_CH2` AF2 | Encoder 2 B, Dancer | Single-ended. | Planned |
+| `CN10-23` | `PD11` (`FT`) | GPIO EXTI (optional Z) | Encoder 2 Z, Dancer | Optional. No timer AF on AF2 for `PD11`. | Planned, optional |
+| `CN7-1` | `PC6` (`FT`) | `TIM8_CH1` AF3 | Encoder 3 A, Dancer | `PC6` is also `TIM3_CH1` AF2. Encoder 3 uses AF3. Encoder 1 owns `TIM3`. | Planned |
+| `CN7-11` | `PC7` (`FT`) | `TIM8_CH2` AF3 | Encoder 3 B, Dancer | `PC7` is also `TIM3_CH2` AF2. Encoder 3 uses AF3. | Planned |
+| `CN7-3` | `PB15` (`FT`) | GPIO EXTI (optional Z) | Encoder 3 Z, Dancer | Optional. `PB15` is also `TIM8_CH3N` AF3; leave that channel off so the index pin stays GPIO. | Planned, optional |
+| `CN9-25` | `PD0` (`FT`) | `CAN1_RX` AF9 | `SN65HVD230` RX → CubeMars GL60 II | UM1974 function column: `CAN_RX` / `CAN_1`. | Planned |
+| `CN9-27` | `PD1` (`FT`) | `CAN1_TX` AF9 | `SN65HVD230` TX → CubeMars GL60 II | UM1974 function column: `CAN_TX` / `CAN_1`. | Planned |
+
+Encoder `A-` / `B-` / `Z-` leads stay individually heat-shrunk. They are not landed on the Nucleo.
+
+### Firmware-owned on-board pins (no bench wire)
+
+These are configured in `motor-767.ioc`. They are not free for a new assignment.
+
+| MCU pin | Mode | Where it goes |
+|---|---|---|
+| `PC13` | GPIO input, no pull | B1 user button, active high. On the board, not a Zio signal in UM1974 Table 19. |
+| `PB0` | GPIO output | LD1 green. Also **`CN10-31`** (D33) in UM1974 Table 19, with `SB120` ON tying the LED to `PB0`. Do not reuse `CN10-31`. |
+| `PB7` | GPIO output | LD2 blue (`SB139` ON). Not a Zio pin in UM1974 Table 19. |
+| `PB14` | GPIO output | LD3 red (`SB118` ON). Not a Zio pin in UM1974 Table 19. |
+| `PD8` | `USART3_TX` AF7 | ST-LINK VCP TX. CubeMX label is `STLK_RX` (the ST-LINK side). `SB5`/`SB6` ON. |
+| `PD9` | `USART3_RX` AF7 | ST-LINK VCP RX. CubeMX label is `STLK_TX`. |
+| `PH0` | HSE bypass, 8 MHz from ST-LINK MCO | Clock input. Not a GPIO. |
+
+---
+
+## 2. NUCLEO-U575ZI-Q (Front Panel — Claude)
+
+### Board and flashing identity
+
+| Item | Value |
+|---|---|
+| Board | NUCLEO-U575ZI-Q |
+| Owner | Claude |
+| ST-LINK serial | `0046003D3433510A37363934` |
+| Virtual COM port | `COM5` |
+| Display | Riverdi `PCB_035_nucleo_144_rev_1.1`, plugged onto the top Zio headers |
+| Morpho | `CN11` and `CN12` are unpopulated |
+| Firmware | `panel/` (`STM32U575ZI_NUCLEO_RVA35HI.ioc`, TouchGFX) |
+
+UM1974 is the MB1137 (F767 family) manual. It is **not** used here to invent U575 Zio numbers. Connector numbers in this section appear only where `panel/`, `common/link_protocol.h`, or the root `README.md` already states them. Anything else is **`TBD (verify)`**.
+
+### Known cross-board link
+
+3.3 V, 115200 8N1, three wires. The motor side is **`UART4`**. The panel side is **`USART3`** (`panel/Core/Src/machine_link.c`: `GPIOC` pins 10 and 11, `GPIO_AF7_USART3`).
+
+| Panel | F767 | Ground |
+|---|---|---|
+| `PC10` TX, `CN8` pin 6 | `PC11` RX, `CN8` pin 8 | `CN8-11` both ends |
+| `PC11` RX, `CN8` pin 8 | `PC10` TX, `CN8` pin 6 | |
+
+Sources: `common/link_protocol.h`, `panel/Core/Src/machine_link.c`, root `README.md`, `motor-767/Core/Src/main.c`. `link_protocol.h` also allows panel ground on `CN8` pin 13; the wire recorded in the README is pin 11.
+
+The panel also speaks the same frames on `USART1` (`PA9` TX / `PA10` RX) for the PC simulator. That is the ST-LINK serial port, not the motor wire. Zio pin for `PA9`/`PA10`: **`TBD (verify)`**.
+
+### Pins `panel/` already names
+
+Marked **from `panel/` — Claude to verify physical bench wiring.** The parenthetical Arduino names are copied from the source comment; this file does not re-check them against a U575 manual.
+
+| Zio pin (as written in `panel/`) | MCU pin | Mode in the running firmware | Connected to | Source |
+|---|---|---|---|---|
+| `CN8-6` | `PC10` | `USART3_TX` AF7, 115200 8N1 | F767 `PC11` RX | `machine_link.c`, `link_protocol.h`, `README.md` |
+| `CN8-8` | `PC11` | `USART3_RX` AF7, 115200 8N1 | F767 `PC10` TX | same |
+| `CN8-11` | GND | Ground | F767 `CN8-11` | `README.md`, `link_protocol.h` |
+| `CN9-11` (comment also says A5) | `PC0` | `I2C3_SCL` AF4 | Left chain: reverse NeoKey + framing dial, yellow SCL | `input_link.h`, `input_link.c`, `README.md` |
+| `CN9-9` (comment also says A4) | `PC1` | `I2C3_SDA` AF4 | Left chain, blue SDA | same |
+| `CN8-7` | — | `+3.3 V` | Left chain Vin, red | `README.md` |
+| `CN9-12` | GND | Ground | Left chain GND, black | `README.md` |
+| `CN10-8` (comment also says D4) | `PF14` | `I2C4_SCL` AF4 | Right chain: forward NeoKey + exposure dial, yellow SCL | `input_link.h`, `input_link.c`, `README.md` |
+| `CN10-12` (comment also says D2) | `PF15` | `I2C4_SDA` AF4 | Right chain, blue SDA | same |
+| `CN8-3` | — | IOREF | Right chain Vin, red | `README.md` |
+| `CN10-5` | GND | Ground | Right chain GND, black | `README.md` |
+| `CN10-2` | `PF13` | GPIO output, label `VSYNC_FREQ` | TouchGFX debug toggle | `panel/readme.md`, `.ioc` |
+| `CN10-14` | `PG7` | GPIO output, label `MCU_ACTIVE` | TouchGFX debug toggle | `panel/readme.md`, `.ioc` |
+
+`PF14` and `PF15` are still labeled `RENDER_TIME` and `FRAME_RATE` in `STM32U575ZI_NUCLEO_RVA35HI.ioc` and `panel/readme.md`. `panel/Core/Inc/main.h` and `input_link.c` use them as I2C4. The running firmware wins until Claude regenerates the `.ioc`.
+
+On-board LEDs and the user button (no Zio number in `panel/`): `PC7` LD1 green, `PB7` LD2 blue, `PG2` LD3 red, `PC13` B1.
+
+### TODO (Claude)
+
+Verify these on the bench and fill the Zio column in a follow-up PR. Do not copy F767 UM1974 pin numbers onto this board. MCU pins below are the ones `panel/STM32U575ZI_NUCLEO_RVA35HI.ioc` already configures. Zio is **`TBD (verify)`** because `panel/` does not name a connector for them.
+
+| Zio pin | MCU pin | `.ioc` function | Fill in |
+|---|---|---|---|
+| `TBD (verify)` | `PD14` | `FMC_D0` | Riverdi data bus |
+| `TBD (verify)` | `PD15` | `FMC_D1` | Riverdi data bus |
+| `TBD (verify)` | `PD0` | `FMC_D2` | Riverdi data bus |
+| `TBD (verify)` | `PD1` | `FMC_D3` | Riverdi data bus |
+| `TBD (verify)` | `PE7` | `FMC_D4` | Riverdi data bus |
+| `TBD (verify)` | `PE8` | `FMC_D5` | Riverdi data bus |
+| `TBD (verify)` | `PE9` | `FMC_D6` | Riverdi data bus |
+| `TBD (verify)` | `PE10` | `FMC_D7` | Riverdi data bus |
+| `TBD (verify)` | `PD7` | `FMC_NE1` | Display chip select |
+| `TBD (verify)` | `PD5` | `FMC_NWE` | Display write |
+| `TBD (verify)` | `PD4` | `FMC_NOE` | Display read |
+| `TBD (verify)` | `PE4` | `FMC_A20` | Display RS |
+| `TBD (verify)` | `PE11` | GPIO `LCD_RESET` | Display reset |
+| `TBD (verify)` | `PE13` | `EXTI13` `LCD_TE` | Display tearing |
+| `TBD (verify)` | `PE5` | `EXTI5` `TOUCH_IRQ` | Touch interrupt |
+| `TBD (verify)` | `PE6` | GPIO `TOUCH_RST` | Touch reset |
+| `TBD (verify)` | `PF0` | `I2C2_SDA` | Touch (or whatever this bus is on the bench) |
+| `TBD (verify)` | `PF1` | `I2C2_SCL` | Touch (or whatever this bus is on the bench) |
+| `TBD (verify)` | `PA2` | `OCTOSPIM_P1_NCS` | W25Q64 |
+| `TBD (verify)` | `PB0` | `OCTOSPIM_P1_IO1` | W25Q64 |
+| `TBD (verify)` | `PB10` | `OCTOSPIM_P1_CLK` | W25Q64 |
+| `TBD (verify)` | `PE12` | `OCTOSPIM_P1_IO0` | W25Q64 |
+| `TBD (verify)` | `PE14` | `OCTOSPIM_P1_IO2` | W25Q64 |
+| `TBD (verify)` | `PE15` | `OCTOSPIM_P1_IO3` | W25Q64 |
+| `TBD (verify)` | `PE1` | GPIO `DMA_TRANSFER` | Debug output |
+| `TBD (verify)` | `PA9` | `USART1_TX` | ST-LINK / PC simulator |
+| `TBD (verify)` | `PA10` | `USART1_RX` | ST-LINK / PC simulator |
+
+Claude’s pass should also add, from the physical board:
+
+- every other Zio pin the Riverdi `PCB_035_nucleo_144_rev_1.1` occupies (including backlight, if it is not in the `.ioc`)
+- jumpers and solder bridges that change a pin
+- power taps and splitters, and the current they draw
+- do-not-use pins (3.3 V-only, Ethernet or USB solder bridges, LED bridges, pins the display already drives)
+- confirmation that the I2C and UART rows above match the wires on the bench
+
+Until that PR, treat every `TBD (verify)` cell as unassigned at the connector even though the MCU pin is already in use.
+
+---
+
+## Sources
+
+- `motor-767/motor-767.ioc`, `motor-767/Core/Inc/main.h`, `motor-767/Core/Src/main.c`, `motor-767/Core/Src/stm32f7xx_hal_msp.c`, `motor-767/README.md`
+- `panel/STM32U575ZI_NUCLEO_RVA35HI.ioc`, `panel/Core/Inc/main.h`, `panel/Core/Inc/input_link.h`, `panel/Core/Src/input_link.c`, `panel/Core/Src/machine_link.c`, `panel/readme.md`
+- `common/link_protocol.h`, root `README.md`
+- UM1974 Rev 11: Table 6, Table 11, Table 12, Table 19, §7.4.1, §7.15
+- DS11532 Rev 9: Table 11, Table 13
