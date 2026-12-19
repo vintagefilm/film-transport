@@ -3,6 +3,7 @@ motor-767/STM32CubeIDE/Debug/
 motor-767/STM32CubeIDE/Release/
 motor-767/test/test_motor_cycle
 motor-767/test/test_panel_motor
+motor-767/test/test_gate_z
 panel/Middlewares/ST/touchgfx/
 panel/TouchGFX/build/
 panel/screen*.png
