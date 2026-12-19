@@ -7,7 +7,7 @@ class ModelListener;
 
 /* The transport control panel.
  *
- * Inputs:  the four NeoKey keys, the two encoders (dial A framing, dial B
+ * Inputs:  the NeoKey keys (keys 1-4 left board, 5-8 right board), the two encoders (dial A framing, dial B
  *          exposure) and the touch buttons on the screen.
  * Output:  machine_link (transport, framing, exposure, steps), which the link
  *          task sends to the machine.
@@ -44,7 +44,7 @@ public:
     uint8_t stoppedFrom() const { return lastStopped; }
 
     /* why the film may not move */
-    enum Block { BLOCK_NONE = 0, BLOCK_NO_TENSION, BLOCK_LAMP_ON };
+    enum Block { BLOCK_NONE = 0, BLOCK_NO_TENSION, BLOCK_LAMP_ON, BLOCK_NO_LINK };
 
     static const int16_t FRAMING_LIMIT = 500;
     static const uint16_t EXPOSURE_MAX = 1000;
@@ -82,11 +82,11 @@ protected:
     void setLamp(bool on);
     void nextFps();
     void pushNeoPixels();
+    void blocked(uint8_t why);
 
     ModelListener* modelListener;
 
     uint8_t transportState;
-    int8_t direction;       /* +1 forward, -1 reverse: what PLAY resumes */
     int16_t framingPos;
     uint16_t exposureLevel;
 
@@ -102,6 +102,7 @@ protected:
     uint8_t fpsIndex;       /* into FPS_CHOICES */
     uint8_t lastStopped;    /* transport that was stopped last (TRANSPORT_STOP = none) */
     bool linkAlive;
+    uint8_t linkSource;     /* machine_link.source while alive, 0 = none */
     uint32_t lastTelemetry;
 };
 

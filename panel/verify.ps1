@@ -24,7 +24,7 @@ function Read-Bytes([uint32]$addr, [int]$n) {
 }
 $transportNames = @('STOP', 'PAUSE', 'PLAY', 'PLAY REV', 'FAST FWD', 'FAST REV')
 function Show-Link {
-  $d = Read-Bytes $mll 52
+  $d = Read-Bytes $mll 64
   [pscustomobject]@{
     magic        = '0x{0:X8}' -f [BitConverter]::ToUInt32($d, 0)
     panel        = '{0}  framing {1}  exposure {2}' -f $transportNames[$d[8]], [BitConverter]::ToInt16($d, 10), [BitConverter]::ToUInt16($d, 12)
@@ -36,6 +36,9 @@ function Show-Link {
     rxErrors     = [BitConverter]::ToUInt32($d, 44)
     leds         = 'LD1={0} LD2={1} LD3={2}' -f ($d[15] -band 1), (($d[15] -shr 1) -band 1), (($d[15] -shr 2) -band 1)
     uiTicks      = [BitConverter]::ToUInt32($d, 48)
+    fpsSet       = $d[52]
+    panelRx      = if ($d[55]) { '{0} (echo seen, last change at tick {1})' -f $d[54], [BitConverter]::ToUInt32($d, 56) } else { 'no echo yet' }
+    txDrops      = [BitConverter]::ToUInt32($d, 60)
   }
 }
 

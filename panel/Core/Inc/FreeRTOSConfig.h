@@ -163,6 +163,10 @@ header file. */
 /* Section where parameter definitions can be added (for instance, to override default ones in FreeRTOS.h) */
 #define traceTASK_SWITCHED_OUT() xTaskCallApplicationTaskHook( pxCurrentTCB, (void*)1 )
 #define traceTASK_SWITCHED_IN() xTaskCallApplicationTaskHook( pxCurrentTCB, (void*)0 )
+/* A task that runs off the end of its stack stops everything in
+ * vApplicationStackOverflowHook (app_freertos.c); the watchdog then resets. */
+#undef  configCHECK_FOR_STACK_OVERFLOW
+#define configCHECK_FOR_STACK_OVERFLOW 2
 /* USER CODE END Defines */
 
 #endif /* FREERTOS_CONFIG_H */

@@ -1,0 +1,43 @@
+name: panel-check
+
+# The full panel build needs the TouchGFX framework, which is not in the repo
+# (flash.ps1 copies it from the TouchGFX install on the PC). This job compiles
+# the panel's own C code against the HAL and FreeRTOS headers with warnings
+# as errors, so a mistake there shows up on every push.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  panel-c:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ARM toolchain
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi
+      - name: Compile panel C sources (-Wall -Wextra -Wshadow -Werror)
+        working-directory: panel
+        run: |
+          for f in Core/Src/machine_link.c Core/Src/input_link.c; do
+            echo "$f"
+            arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=softfp \
+              -DUSE_HAL_DRIVER -DSTM32U575xx -Os -std=gnu11 \
+              -Wall -Wextra -Wshadow -Werror \
+              -ICore/Inc -IDrivers/STM32U5xx_HAL_Driver/Inc \
+              -IDrivers/CMSIS/Device/ST/STM32U5xx/Include -IDrivers/CMSIS/Include \
+              -IMiddlewares/Third_Party/CMSIS/RTOS2/Include \
+              -IMiddlewares/Third_Party/FreeRTOS/Source/include \
+              -IMiddlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM33_NTZ/non_secure \
+              -c "$f" -o /dev/null
+          done
+      - name: Compile the panel model (-Wall -Wextra -Wshadow -Werror)
+        working-directory: panel
+        run: |
+          arm-none-eabi-g++ -mcpu=cortex-m33 -mthumb -DUSE_HAL_DRIVER -DSTM32U575xx -Os \
+            -std=gnu++14 -fno-rtti -fno-exceptions -Wall -Wextra -Wshadow -Werror \
+            -ICore/Inc -IDrivers/STM32U5xx_HAL_Driver/Inc \
+            -IDrivers/CMSIS/Device/ST/STM32U5xx/Include -IDrivers/CMSIS/Include \
+            -ITouchGFX/gui/include \
+            -c TouchGFX/gui/src/model/Model.cpp -o /dev/null

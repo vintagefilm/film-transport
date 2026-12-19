@@ -91,6 +91,18 @@ void vApplicationIdleHook( void )
   
    vTaskSetApplicationTaskTag(NULL, IdleTaskHook);
 }
+
+/* configCHECK_FOR_STACK_OVERFLOW is 2: a task overran its stack. Stop here
+ * (a debugger shows pcTaskName); the watchdog resets the panel in 2 s. */
+void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
+{
+  (void)xTask;
+  (void)pcTaskName;
+  taskDISABLE_INTERRUPTS();
+  for (;;)
+  {
+  }
+}
 /* USER CODE END 2 */
 
 /**

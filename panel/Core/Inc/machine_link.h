@@ -74,7 +74,8 @@ typedef struct
   uint8_t  panel_rx;         /* 54  last TELEMETRY panel_rx echo                */
   uint8_t  echo_seen;        /* 55  1 once a TELEMETRY carried panel_rx         */
   uint32_t echo_tick;        /* 56  HAL tick when panel_rx last changed         */
-} machine_link_t;
+  uint32_t tx_drops;         /* 60  sends given up because a port stayed busy  */
+} machine_link_t;            /* 64 bytes */
 
 extern volatile machine_link_t machine_link;
 

@@ -348,7 +348,9 @@ void Screen1View::showState()
 {
     if (blocked)
     {
-        setText(stateTextBuffer, STATETEXT_SIZE, blocked == Model::BLOCK_NO_TENSION ? "NO TENSION" : "PREVIEW LAMP ON");
+        setText(stateTextBuffer, STATETEXT_SIZE, blocked == Model::BLOCK_NO_TENSION ? "NO TENSION"
+                                                : blocked == Model::BLOCK_NO_LINK ? "LINK LOST"
+                                                : "PREVIEW LAMP ON");
         stateText.setColor(rgb(240, 170, 30));
         stateText.invalidate();
         return;
