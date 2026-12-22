@@ -1,0 +1,392 @@
+"""Mock NUCLEO-F767ZI console and transport.
+
+Speaks the same USART3 text the bench does:
+
+* a status line in the ``motor_hw_log`` format, four times a second
+* the ``help`` / ``enc`` command set from ``console.c``
+* streaming encoder lines at 8 Hz, which suppress the status line the
+  way ``motor_hw_log`` returns early while ``console_streaming()`` is set
+
+Transport-bar actions update this model directly. They are not console
+commands: typing ``play`` on the real board (and here) answers
+``unknown command``.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+
+from scanner_pc.hardware import PULSES_PER_FRAME, PULSES_PER_REV, RUN_FPS_DEFAULT
+from scanner_pc.transport.backend import (
+    CONSOLE_LINE_MAX,
+    ConsoleLine,
+    NucleoBackend,
+    TransportAck,
+    TransportAction,
+    TransportError,
+)
+from scanner_pc.transport.status_line import (
+    ScannerStatus,
+    format_encoder_line,
+    format_status_line,
+    parse_status_line,
+)
+
+# console_help() in motor-767/Core/Src/console.c, kept in step with that text.
+HELP_TEXT = (
+    "\r\nUSART3 bench commands (115200 8N1):\r\n"
+    "  help                 this list\r\n"
+    "  enc                  all three encoders\r\n"
+    "  enc 1|2|3            one encoder: pos, raw_cnt, z_count,\r\n"
+    "                       last_z_pos, counts_per_rev, rpm\r\n"
+    "  enc stream           live print of all three at 8 Hz\r\n"
+    "  enc stream 1|2|3     live print of one encoder\r\n"
+    "  enc watch            same as enc stream\r\n"
+    "  enc stop             stop the live print\r\n"
+    "  enc zero             zero all three encoders\r\n"
+    "  enc zero 1|2|3       zero one encoder\r\n"
+    "While streaming, any key stops the live print.\r\n"
+    "ENC1 (gate) is the Gate Counter Encoder. ENC2 (dancer1) and\r\n"
+    "ENC3 (dancer2) are the dancer encoders. One shaft turn is\r\n"
+    "+/-10000 counts. The first Z after boot or enc zero only\r\n"
+    "latches; the next Z fills counts_per_rev. Z edges closer than\r\n"
+    "500 counts are treated as ringing.\r\n"
+)
+
+BOOT_BANNER = "console: help | enc | enc stream | enc stop | enc zero\r\n"
+
+_ENCODER_LABELS = ("ENC1 (gate)", "ENC2 (dancer1)", "ENC3 (dancer2)")
+
+_STATUS_PERIOD_S = 0.250
+_STREAM_PERIOD_S = 0.125
+
+
+def rpm_x100_from_hz(hz: int) -> int:
+    """``motor_hz_to_rpm_x100`` for 4000 pulses/rev: ``hz * 60 * 100 / 4000``."""
+    return (hz * 3) // 2
+
+
+@dataclass
+class _Encoder:
+    label: str
+    pos: int = 0
+    raw_cnt: int = 0
+    z_count: int = 0
+    last_z_pos: int = 0
+    counts_per_rev: int = 0
+    rpm_x100: int = 0
+
+    def zero(self) -> None:
+        self.pos = 0
+        self.raw_cnt = 0
+        self.z_count = 0
+        self.last_z_pos = 0
+        self.counts_per_rev = 0
+        self.rpm_x100 = 0
+
+
+class MockNucleoBackend(NucleoBackend):
+    """In-process F767 console plus a small transport model."""
+
+    def __init__(self, fps: int = RUN_FPS_DEFAULT) -> None:
+        self._fps = fps
+        self._connected = False
+        self._port = ""
+        self._encoders = [_Encoder(label) for label in _ENCODER_LABELS]
+        self._link = "LINK"
+        self._transport = "STOP"
+        self._direction = "FWD"
+        self._hz = 0
+        self._frame = 0
+        self._tension = 1
+        self._lamp = 0
+        self._alarm = 0
+        self._fault = 0
+        self._drop = 0
+        self._err = 0
+        self._streaming = False
+        self._stream_sel = 0  # 0 = all, 1..3 = one encoder
+        self._clock_ready = False
+        self._last_status = 0.0
+        self._last_stream = 0.0
+        self._last_motion = 0.0
+        self._pulse_residual = 0.0
+        self._pulses_into_frame = 0
+        self._latest: ScannerStatus | None = None
+        self._banner_pending = False
+
+    def connect(self, port: str = "MOCK", baud: int = 115200) -> None:
+        del baud
+        self._connected = True
+        self._port = port or "MOCK"
+        self._clock_ready = False
+        self._banner_pending = True
+        self._streaming = False
+        self._latest = self._make_status()
+
+    def disconnect(self) -> None:
+        self._connected = False
+        self._streaming = False
+        self._hz = 0
+        self._transport = "STOP"
+
+    def send_command(self, command: str) -> list[ConsoleLine]:
+        if not self._connected:
+            raise TransportError("Mock Nucleo is not connected.")
+        if "\n" in command or "\r" in command:
+            raise TransportError("Send one command, without CR or LF.")
+        if len(command) > CONSOLE_LINE_MAX:
+            raise TransportError(
+                f"Command is {len(command)} characters; the F767 line buffer holds {CONSOLE_LINE_MAX}."
+            )
+        lines = [ConsoleLine("tx", command)]
+        # While streaming, the first received byte stops the print and the
+        # rest of that line is discarded. The command is not executed.
+        if self._streaming:
+            self._streaming = False
+            lines.append(ConsoleLine("rx", "enc stream stopped"))
+            return lines
+        for text in self._exec(command):
+            for part in _split_reply(text):
+                lines.append(ConsoleLine("rx", part))
+        return lines
+
+    def request_transport(self, action: TransportAction) -> TransportAck:
+        if not self._connected:
+            raise TransportError("Mock Nucleo is not connected.")
+        self._apply(action)
+        self._latest = self._make_status()
+        return TransportAck(
+            True,
+            f"Mock transport: {self._transport}  dir={self._direction}  frame={self._frame}",
+        )
+
+    def poll(self, now: float | None = None) -> list[ConsoleLine]:
+        if not self._connected:
+            return []
+        if now is None:
+            now = time.monotonic()
+        lines: list[ConsoleLine] = []
+        if not self._clock_ready:
+            self._last_status = now - _STATUS_PERIOD_S
+            self._last_stream = now
+            self._last_motion = now
+            self._clock_ready = True
+        if self._banner_pending:
+            self._banner_pending = False
+            lines.append(ConsoleLine("rx", BOOT_BANNER.strip()))
+        self._advance(now)
+        if self._streaming:
+            if now - self._last_stream >= _STREAM_PERIOD_S:
+                self._last_stream = now
+                for text in self._encoder_dump(self._stream_sel):
+                    lines.append(ConsoleLine("rx", text.strip()))
+            return lines
+        if now - self._last_status >= _STATUS_PERIOD_S:
+            self._last_status = now
+            raw = format_status_line(
+                link=self._link,
+                transport=self._transport,
+                direction=self._direction,
+                hz=self._hz,
+                rpm_x100=rpm_x100_from_hz(self._hz),
+                frame=self._frame,
+                tension=self._tension,
+                lamp=self._lamp,
+                alarm=self._alarm,
+                fault=self._fault,
+                drop=self._drop,
+                err=self._err,
+            )
+            self._latest = parse_status_line(raw)
+            lines.append(ConsoleLine("rx", raw.strip()))
+        return lines
+
+    def status(self) -> ScannerStatus | None:
+        if self._latest is None and self._connected:
+            self._latest = self._make_status()
+        return self._latest
+
+    @property
+    def connected(self) -> bool:
+        return self._connected
+
+    @property
+    def port(self) -> str:
+        return self._port
+
+    def _apply(self, action: TransportAction) -> None:
+        play_hz = self._fps * PULSES_PER_FRAME
+        if action is TransportAction.STOP:
+            self._transport = "STOP"
+            self._hz = 0
+            self._set_encoder_rpm(0)
+        elif action is TransportAction.PAUSE:
+            self._transport = "PAUSE"
+            self._hz = 0
+            self._set_encoder_rpm(0)
+        elif action is TransportAction.PLAY:
+            self._transport = "PLAY"
+            self._direction = "FWD"
+            self._hz = play_hz
+            self._set_encoder_rpm(rpm_x100_from_hz(play_hz))
+        elif action is TransportAction.REV:
+            self._transport = "PLAY_REV"
+            self._direction = "REV"
+            self._hz = play_hz
+            self._set_encoder_rpm(-rpm_x100_from_hz(play_hz))
+        elif action is TransportAction.STEP_FWD:
+            self._frame += 1
+            self._direction = "FWD"
+            self._transport = "STOP"
+            self._hz = 0
+            self._set_encoder_rpm(0)
+            self._nudge_encoders(+PULSES_PER_FRAME)
+        elif action is TransportAction.STEP_BACK:
+            self._frame -= 1
+            self._direction = "REV"
+            self._transport = "STOP"
+            self._hz = 0
+            self._set_encoder_rpm(0)
+            self._nudge_encoders(-PULSES_PER_FRAME)
+        elif action is TransportAction.RESET_COUNTER:
+            self._frame = 0
+        self._pulse_residual = 0.0
+        self._pulses_into_frame = 0
+
+    def _advance(self, now: float) -> None:
+        dt = now - self._last_motion
+        self._last_motion = now
+        if dt <= 0 or self._hz <= 0:
+            return
+        self._pulse_residual += self._hz * dt
+        whole = int(self._pulse_residual)
+        if whole <= 0:
+            return
+        self._pulse_residual -= whole
+        signed = whole if self._direction == "FWD" else -whole
+        self._nudge_encoders(signed)
+        self._pulses_into_frame += whole
+        frames = self._pulses_into_frame // PULSES_PER_FRAME
+        self._pulses_into_frame %= PULSES_PER_FRAME
+        if self._direction == "REV":
+            self._frame -= frames
+        else:
+            self._frame += frames
+        self._latest = self._make_status()
+
+    def _nudge_encoders(self, pulses: int) -> None:
+        # 10000 counts/rev and 4000 pulses/rev → 2.5 counts per pulse.
+        # Keep it integral: 5 counts per 2 pulses, with the remainder dropped
+        # on a single step (250 pulses → 625 counts). Close enough for the log.
+        counts = int(pulses * 10000 / PULSES_PER_REV)
+        for enc in self._encoders:
+            enc.pos += counts
+            enc.raw_cnt = enc.pos & 0xFFFF
+
+    def _set_encoder_rpm(self, rpm_x100: int) -> None:
+        for enc in self._encoders:
+            enc.rpm_x100 = rpm_x100
+
+    def _make_status(self) -> ScannerStatus:
+        parsed = parse_status_line(
+            format_status_line(
+                link=self._link,
+                transport=self._transport,
+                direction=self._direction,
+                hz=self._hz,
+                rpm_x100=rpm_x100_from_hz(self._hz),
+                frame=self._frame,
+                tension=self._tension,
+                lamp=self._lamp,
+                alarm=self._alarm,
+                fault=self._fault,
+                drop=self._drop,
+                err=self._err,
+            )
+        )
+        assert parsed is not None
+        return parsed
+
+    def _exec(self, command: str) -> list[str]:
+        parts = command.strip().split()
+        if not parts:
+            return []
+        cmd, rest = parts[0], parts[1:]
+        if cmd in ("help", "?"):
+            if rest:
+                return ["unknown command. type help\r\n"]
+            return [HELP_TEXT]
+        if cmd != "enc":
+            return ["unknown command. type help\r\n"]
+        if not rest:
+            return self._encoder_dump(0)
+        verb = rest[0]
+        which = rest[1] if len(rest) > 1 else ""
+        extra = rest[2:]
+        if extra:
+            return ["usage: enc | enc 1|2|3 | enc stream | enc stop | enc zero\r\n"]
+        index = _parse_index(verb)
+        if index is not None and which == "":
+            return self._encoder_dump(index)
+        if verb in ("stream", "watch"):
+            sel = 0
+            if which:
+                sel_index = _parse_index(which)
+                if sel_index is None:
+                    return ["usage: enc stream | enc stream 1|2|3\r\n"]
+                sel = sel_index
+            self._streaming = True
+            self._stream_sel = sel
+            return ["enc stream 8 Hz. any key or enc stop to halt\r\n"]
+        if verb == "stop":
+            if which:
+                return ["usage: enc | enc 1|2|3 | enc stream | enc stop | enc zero\r\n"]
+            return ["enc stream already stopped\r\n"]
+        if verb == "zero":
+            index = 0
+            if which:
+                parsed = _parse_index(which)
+                if parsed is None:
+                    return ["usage: enc zero | enc zero 1|2|3\r\n"]
+                index = parsed
+            self._zero(index)
+            return ["enc zeroed\r\n", *self._encoder_dump(index)]
+        return ["usage: enc | enc 1|2|3 | enc stream | enc stop | enc zero\r\n"]
+
+    def _zero(self, index: int) -> None:
+        if index == 0:
+            for enc in self._encoders:
+                enc.zero()
+            return
+        self._encoders[index - 1].zero()
+
+    def _encoder_dump(self, sel: int) -> list[str]:
+        if 1 <= sel <= 3:
+            chosen = [self._encoders[sel - 1]]
+        else:
+            chosen = list(self._encoders)
+        return [
+            format_encoder_line(
+                label=enc.label,
+                pos=enc.pos,
+                raw_cnt=enc.raw_cnt,
+                z_count=enc.z_count,
+                last_z_pos=enc.last_z_pos,
+                counts_per_rev=enc.counts_per_rev,
+                rpm_x100=enc.rpm_x100,
+            )
+            for enc in chosen
+        ]
+
+
+def _parse_index(text: str) -> int | None:
+    if len(text) == 1 and text in "123":
+        return int(text)
+    return None
+
+
+def _split_reply(text: str) -> list[str]:
+    parts = text.replace("\r\n", "\n").split("\n")
+    return [part for part in parts if part != ""]
