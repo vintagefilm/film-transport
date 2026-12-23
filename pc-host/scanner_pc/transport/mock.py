@@ -475,6 +475,8 @@ class MockNucleoBackend(NucleoBackend):
             if rest:
                 return ["unknown command. type help\r\n"]
             return [HELP_TEXT]
+        if cmd == "can":
+            return self._exec_can(rest)
         if cmd != "enc":
             return ["unknown command. type help\r\n"]
         if not rest:
@@ -511,6 +513,37 @@ class MockNucleoBackend(NucleoBackend):
             self._zero(index)
             return ["enc zeroed\r\n", *self._encoder_dump(index)]
         return ["usage: enc | enc 1|2|3 | enc stream | enc stop | enc zero\r\n"]
+
+    def _exec_can(self, rest: list[str]) -> list[str]:
+        """Short CAN1 replies so the bench card can be tried on the mock."""
+        if not rest:
+            return ["usage: can status | scan | enable | disable | zero | pulse | raw\r\n"]
+        verb = rest[0]
+        if verb == "status" and len(rest) == 1:
+            return [
+                "CAN1 state=READY bitrate=1000000 tx_count=0 rx_count=0 "
+                "hal_err=0x00000000 esr ewg=0 epv=0 bof=0 ready=1\r\n",
+                "last_rx none\r\n",
+            ]
+        if verb == "scan" and len(rest) == 1:
+            return [
+                "can scan 0x01..0x10 Exit Motor Mode\r\n",
+                "can scan: no replies\r\n",
+            ]
+        if verb in ("enable", "disable", "zero"):
+            motor_id = rest[1] if len(rest) > 1 else "0x01"
+            return [
+                f"tx id={motor_id} data=FF FF FF FF FF FF FF FF\r\n",
+                "rx none\r\n",
+            ]
+        if verb == "pulse" and len(rest) >= 3:
+            motor_id, nm, ms = rest[-3], rest[-2], rest[-1]
+            return [
+                f"can pulse id={motor_id} nm_mnm=30 ms={ms} t_ff=0x805\r\n",
+                "ENC3 before=0 after=0 delta_counts=0\r\n",
+                "rx none\r\n",
+            ]
+        return ["usage: can status | scan | enable | disable | zero | pulse | raw\r\n"]
 
     def _zero(self, index: int) -> None:
         if index == 0:

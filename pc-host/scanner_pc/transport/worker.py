@@ -26,6 +26,7 @@ class NucleoWorker(QThread):
     failed = Signal(str)
     encoder_received = Signal(object)
     link_received = Signal(object)
+    can_reply = Signal(str)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -40,6 +41,11 @@ class NucleoWorker(QThread):
         self._next_enc = 0.0
         self._pending_zero: str | None = None
         self._quiet_poll = False
+        self._can_hold = False
+        self._can_min_until = 0.0
+        self._can_deadline = 0.0
+        self._can_last = 0.0
+        self._pending_can: tuple[str, float, float] | None = None
 
     def open_mock(self) -> None:
         self._queue.put(("open", "mock", "", NUCLEO_BAUD))
@@ -63,6 +69,12 @@ class NucleoWorker(QThread):
         command = "enc zero" if index is None else f"enc zero {index}"
         self._queue.put(("zero", command))
 
+    def send_can(self, command: str) -> None:
+        from scanner_pc.transport.can_cli import can_hold_seconds
+
+        minimum, timeout = can_hold_seconds(command)
+        self._queue.put(("can", command, minimum, timeout))
+
     def shutdown(self) -> None:
         self._stop = True
         self._queue.put(("stop",))
@@ -83,6 +95,9 @@ class NucleoWorker(QThread):
                     continue
                 self._emit_lines(lines)
                 self._note_encoder_lines(lines)
+                self._note_can_lines(lines)
+                self._finish_can_hold()
+                self._start_pending_can()
                 status = backend.status()
                 if status is not None and lines:
                     self.status_received.emit(status)
@@ -138,6 +153,9 @@ class NucleoWorker(QThread):
             return
         if op == "zero":
             self._zero(item[1])
+            return
+        if op == "can":
+            self._queue_can(item[1], item[2], item[3])
 
     def _open(self, kind: str, port: str, baud: int) -> None:
         self._close_silent()
@@ -159,6 +177,8 @@ class NucleoWorker(QThread):
         self._enc_waiting = False
         self._pending_zero = None
         self._next_enc = 0.0
+        self._can_hold = False
+        self._pending_can = None
         self.connected_changed.emit(True)
         if kind == "mock":
             self.notice.emit("Mock Nucleo connected. Transport buttons move the simulated gate.")
@@ -245,6 +265,69 @@ class NucleoWorker(QThread):
                 continue
             self.log_line.emit(line.direction, line.text)
 
+    def _queue_can(self, command: str, minimum: float, timeout: float) -> None:
+        backend = self._backend
+        if backend is None or not backend.connected:
+            self.failed.emit("Connect the F767 before sending a CAN command.")
+            return
+        # Finish the encoder poll already in flight so its three lines are
+        # not mixed into the CAN reply. Then hold further enc polls.
+        if self._enc_waiting or self._can_hold:
+            self._pending_can = (command, minimum, timeout)
+            return
+        self._start_can(command, minimum, timeout)
+
+    def _start_pending_can(self) -> None:
+        if self._pending_can is None or self._enc_waiting or self._can_hold:
+            return
+        command, minimum, timeout = self._pending_can
+        self._pending_can = None
+        self._start_can(command, minimum, timeout)
+
+    def _start_can(self, command: str, minimum: float, timeout: float) -> None:
+        backend = self._backend
+        if backend is None or not backend.connected:
+            self.failed.emit("Connect the F767 before sending a CAN command.")
+            return
+        now = time.monotonic()
+        self._can_hold = True
+        self._can_min_until = now + minimum
+        self._can_deadline = now + timeout
+        self._can_last = now
+        self.can_reply.emit(f"> {command}")
+        try:
+            lines = backend.send_command(command)
+        except TransportError as exc:
+            self._can_hold = False
+            self.failed.emit(str(exc))
+            return
+        self._emit_lines(lines)
+        self._note_encoder_lines(lines)
+        self._note_can_lines(lines)
+
+    def _note_can_lines(self, lines: list[ConsoleLine]) -> None:
+        from scanner_pc.transport.can_cli import is_can_reply
+        from scanner_pc.transport.status_line import parse_encoder_line, parse_status_line
+
+        if not self._can_hold:
+            return
+        for line in lines:
+            if line.direction != "rx":
+                continue
+            if parse_status_line(line.text) is not None or parse_encoder_line(line.text) is not None:
+                continue
+            if is_can_reply(line.text) or line.text.startswith("unknown command"):
+                self.can_reply.emit(line.text)
+                self._can_last = time.monotonic()
+
+    def _finish_can_hold(self) -> None:
+        if not self._can_hold:
+            return
+        now = time.monotonic()
+        idle = (now - self._can_last) >= 0.28
+        if now >= self._can_deadline or (now >= self._can_min_until and idle):
+            self._can_hold = False
+
     def _zero(self, command: str) -> None:
         backend = self._backend
         if backend is None or not backend.connected:
@@ -291,7 +374,13 @@ class NucleoWorker(QThread):
                 self.link_received.emit(status)
 
     def _poll_encoders(self, backend) -> None:
-        if not self._encoder_poll or self._streaming or self._pending_zero:
+        if (
+            not self._encoder_poll
+            or self._streaming
+            or self._pending_zero
+            or self._can_hold
+            or self._pending_can
+        ):
             return
         now = time.monotonic()
         if self._enc_waiting and now < self._enc_deadline:
@@ -299,6 +388,9 @@ class NucleoWorker(QThread):
         if self._enc_waiting:
             self._enc_waiting = False
             self._quiet_poll = False
+            self._start_pending_can()
+            if self._can_hold or self._pending_can:
+                return
         if now < self._next_enc:
             return
         self._next_enc = now + 0.15

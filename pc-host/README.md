@@ -73,6 +73,12 @@ shown in the card's status strip. Connect prefers `COM3`. `COM5` is the
 U575 panel port and is not opened from this card. Close PuTTY first if
 the port is busy.
 
+The **GL60 II CAN** row on that card sends the F767 `can` bench commands
+on the same `COM3` connection: `can scan`, `can status`, `can enable`,
+`can disable`, and Stage 4 `can pulse`. Encoder polling pauses until the
+CAN reply finishes. The board needs the CAN1 CLI firmware for those
+commands to answer.
+
 The command line under the readouts is the USART3 console, not the
 transport bar. `help` and `enc` behave like `console.c`. Typing `play`
 there answers `unknown command`, on the mock and on the real board.

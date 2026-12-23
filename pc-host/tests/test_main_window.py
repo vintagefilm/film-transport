@@ -71,6 +71,8 @@ def test_window_shows_mock_video_and_play_moves_the_frame_counter(qapp, tmp_path
         assert window.transport_bar.width() <= 700
         assert window.transport_bar.width() < window.width() - 200
         assert window.findChild(QPushButton, "ZeroAll") is not None
+        assert window.findChild(QPushButton, "SafeStop") is not None
+        assert window.findChild(QPushButton, "CanPulsePos") is not None
         deadline = time.monotonic() + 3.0
         while time.monotonic() < deadline:
             from PySide6.QtTest import QTest

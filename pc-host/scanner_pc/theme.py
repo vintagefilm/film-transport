@@ -80,6 +80,15 @@ QLabel#TransportNotice[mode="offline"] {
     border: 1px solid #2c3440;
 }
 QLabel#ReadoutName { color: #8b97a6; font-size: 11px; }
+QLabel#EncoderValue {
+    color: #f4f7fb;
+    font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+    font-size: 12px;
+    background: #101318;
+    border: 1px solid #2a3140;
+    border-radius: 3px;
+    padding: 1px 4px;
+}
 QLabel#ReadoutValue {
     color: #f4f7fb;
     font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
@@ -108,6 +117,21 @@ QPushButton#Primary {
     border-color: #3d8fd4;
 }
 QPushButton#Primary:hover { background: #2564a8; }
+QPushButton#SafeStop {
+    background: #7a2430;
+    border-color: #d4656e;
+    font-weight: 650;
+}
+QPushButton#SafeStop:hover { background: #943040; }
+QPlainTextEdit#CanReply {
+    background: #101318;
+    color: #d5dde6;
+    border: 1px solid #2a3140;
+    border-radius: 4px;
+    font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+    font-size: 11px;
+    padding: 2px 4px;
+}
 QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {
     background: #101318;
     color: #e8edf2;

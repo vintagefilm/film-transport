@@ -51,7 +51,7 @@ class MainWindow(QMainWindow):
         self._viewport = LiveViewport()
         self._transport = PanelDeck()
         self._encoders = EncoderPanel()
-        self.setMinimumSize(1240, 860)
+        self.setMinimumSize(1320, 860)
         self._header = _header()
 
         self._camera_panel.apply_settings(
@@ -141,6 +141,7 @@ class MainWindow(QMainWindow):
         self._nucleo.failed.connect(self._on_nucleo_failed)
         self._nucleo.encoder_received.connect(self._encoders.set_reading)
         self._nucleo.link_received.connect(self._encoders.set_link)
+        self._nucleo.can_reply.connect(self._encoders.append_can_reply)
 
         self._camera_panel.refresh_requested.connect(self._camera.list_devices)
         self._camera_panel.connect_requested.connect(self._connect_camera)
@@ -161,6 +162,7 @@ class MainWindow(QMainWindow):
         self._encoders.connect_requested.connect(self._connect_encoders)
         self._encoders.disconnect_requested.connect(self._nucleo.close_backend)
         self._encoders.zero_requested.connect(self._nucleo.zero_encoder)
+        self._encoders.can_requested.connect(self._nucleo.send_can)
 
         self._transport.action.connect(self._on_panel_action)
         self._viewport.snapshot_requested.connect(self._snapshot)
