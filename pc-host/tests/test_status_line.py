@@ -1,5 +1,7 @@
 """4 Hz status lines from motor_hw.c, and encoder lines from console.c."""
 
+import pytest
+
 from scanner_pc.transport.status_line import (
     format_encoder_line,
     format_status_line,
@@ -150,3 +152,30 @@ def test_encoder_line_from_console_print_one():
     # Encoder lines are not status lines.
     assert parse_status_line(text) is None
     assert parse_encoder_line(PLAY_LINE) is None
+
+
+def test_live_ddr5x_encoder_and_link_lines():
+    link = parse_status_line(
+        "LINK STOP     dir=FWD hz=    0 rpm=  0.00 frame=76 "
+        "tension=1 lamp=0 alm=0 fault=0 drop=0 err=0"
+    )
+    assert link is not None
+    assert link.transport == "STOP"
+    assert link.frame == 76
+    assert link.tension == 1
+
+    lines = (
+        "ENC1 (gate) pos=0 raw_cnt=0 z_count=1 last_z_pos=-2 counts_per_rev=0 rpm=0.00",
+        "ENC2 (dancer1) pos=49 raw_cnt=49 z_count=1 last_z_pos=0 counts_per_rev=0 rpm=0.00",
+        "ENC3 (dancer2) pos=-2847 raw_cnt=62689 z_count=234 last_z_pos=-2499 counts_per_rev=-500 rpm=0.00",
+    )
+    readings = [parse_encoder_line(line) for line in lines]
+    assert all(item is not None for item in readings)
+    assert [item.index for item in readings] == [1, 2, 3]
+    assert readings[1].pos == 49
+    assert readings[1].turns == pytest.approx(0.0049)
+    assert readings[2].pos == -2847
+    assert readings[2].raw_cnt == 62689
+    assert readings[2].z_count == 234
+    assert readings[2].counts_per_rev == -500
+    assert f"{readings[2].turns:+.3f} rev" == "-0.285 rev"

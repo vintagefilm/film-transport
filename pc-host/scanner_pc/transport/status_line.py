@@ -84,6 +84,20 @@ class EncoderReading:
     rpm: float
     raw: str = ""
 
+    @property
+    def index(self) -> int:
+        if self.label.startswith("ENC1"):
+            return 1
+        if self.label.startswith("ENC2"):
+            return 2
+        if self.label.startswith("ENC3"):
+            return 3
+        return 0
+
+    @property
+    def turns(self) -> float:
+        return self.pos / 10000.0
+
 
 def parse_status_line(text: str) -> ScannerStatus | None:
     """Parse one 4 Hz status line. Return ``None`` if it is not one."""

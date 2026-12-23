@@ -194,4 +194,10 @@ def _open_serial(port: str, baud: int):
             write_timeout=0.5,
         )
     except serial.SerialException as exc:
+        text = str(exc)
+        lowered = text.lower()
+        if "permission" in lowered or "access is denied" in lowered or "busy" in lowered:
+            raise TransportError(
+                f"{port} is busy. Close PuTTY or any other program that has the port open."
+            ) from exc
         raise TransportError(f"Could not open {port} at {baud} 8N1: {exc}") from exc

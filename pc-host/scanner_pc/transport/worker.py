@@ -24,12 +24,22 @@ class NucleoWorker(QThread):
     connected_changed = Signal(bool)
     notice = Signal(str)
     failed = Signal(str)
+    encoder_received = Signal(object)
+    link_received = Signal(object)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._queue: queue.Queue = queue.Queue()
         self._stop = False
         self._backend = None
+        self._encoder_poll = True
+        self._streaming = False
+        self._enc_waiting = False
+        self._enc_left = 0
+        self._enc_deadline = 0.0
+        self._next_enc = 0.0
+        self._pending_zero: str | None = None
+        self._quiet_poll = False
 
     def open_mock(self) -> None:
         self._queue.put(("open", "mock", "", NUCLEO_BAUD))
@@ -48,6 +58,10 @@ class NucleoWorker(QThread):
 
     def panel_action(self, action: str, value: int | None = None) -> None:
         self._queue.put(("panel", action, value))
+
+    def zero_encoder(self, index: int | None) -> None:
+        command = "enc zero" if index is None else f"enc zero {index}"
+        self._queue.put(("zero", command))
 
     def shutdown(self) -> None:
         self._stop = True
@@ -68,11 +82,14 @@ class NucleoWorker(QThread):
                     self._close_silent()
                     continue
                 self._emit_lines(lines)
+                self._note_encoder_lines(lines)
                 status = backend.status()
                 if status is not None and lines:
                     self.status_received.emit(status)
+                    self.link_received.emit(status)
                 if lines:
                     self._emit_panel(backend)
+                self._poll_encoders(backend)
         finally:
             self._close_silent()
 
@@ -118,6 +135,9 @@ class NucleoWorker(QThread):
             return
         if op == "panel":
             self._panel(item[1], item[2])
+            return
+        if op == "zero":
+            self._zero(item[1])
 
     def _open(self, kind: str, port: str, baud: int) -> None:
         self._close_silent()
@@ -135,6 +155,10 @@ class NucleoWorker(QThread):
             self.connected_changed.emit(False)
             return
         self._backend = backend
+        self._streaming = False
+        self._enc_waiting = False
+        self._pending_zero = None
+        self._next_enc = 0.0
         self.connected_changed.emit(True)
         if kind == "mock":
             self.notice.emit("Mock Nucleo connected. Transport buttons move the simulated gate.")
@@ -158,7 +182,9 @@ class NucleoWorker(QThread):
             self.failed.emit("Connect the Nucleo before sending a command.")
             return
         try:
-            self._emit_lines(backend.send_command(command))
+            lines = backend.send_command(command)
+            self._emit_lines(lines)
+            self._note_encoder_lines(lines)
         except TransportError as exc:
             self.failed.emit(str(exc))
 
@@ -206,8 +232,92 @@ class NucleoWorker(QThread):
             self.panel_changed.emit(snapshot())
 
     def _emit_lines(self, lines: list[ConsoleLine]) -> None:
+        from scanner_pc.transport.status_line import parse_encoder_line, parse_status_line
+
         for line in lines:
+            # The 4 Hz LINK line and the automatic enc poll are shown in the
+            # encoder panel, not scrolled through the console log.
+            if parse_status_line(line.text) is not None:
+                continue
+            if self._quiet_poll and (
+                line.text == "enc" or parse_encoder_line(line.text) is not None
+            ):
+                continue
             self.log_line.emit(line.direction, line.text)
+
+    def _zero(self, command: str) -> None:
+        backend = self._backend
+        if backend is None or not backend.connected:
+            self.failed.emit("Connect the F767 before zeroing an encoder.")
+            return
+        # While enc stream is running, the first byte of the next line stops
+        # the stream and the rest of that line is discarded. Stop first.
+        if self._streaming:
+            self._pending_zero = command
+            try:
+                lines = backend.send_command("")
+            except TransportError as exc:
+                self.failed.emit(str(exc))
+                return
+            self._emit_lines(lines)
+            self._note_encoder_lines(lines)
+            return
+        self._command(command)
+
+    def _note_encoder_lines(self, lines: list[ConsoleLine]) -> None:
+        from scanner_pc.transport.status_line import parse_encoder_line, parse_status_line
+
+        for line in lines:
+            if line.direction != "rx":
+                continue
+            if "enc stream 8 Hz" in line.text:
+                self._streaming = True
+            if line.text.startswith("enc stream stopped"):
+                self._streaming = False
+                pending = self._pending_zero
+                self._pending_zero = None
+                if pending:
+                    self._command(pending)
+            reading = parse_encoder_line(line.text)
+            if reading is not None:
+                self.encoder_received.emit(reading)
+                if self._enc_waiting:
+                    self._enc_left -= 1
+                    if self._enc_left <= 0:
+                        self._enc_waiting = False
+                        self._quiet_poll = False
+            status = parse_status_line(line.text)
+            if status is not None:
+                self.link_received.emit(status)
+
+    def _poll_encoders(self, backend) -> None:
+        if not self._encoder_poll or self._streaming or self._pending_zero:
+            return
+        now = time.monotonic()
+        if self._enc_waiting and now < self._enc_deadline:
+            return
+        if self._enc_waiting:
+            self._enc_waiting = False
+            self._quiet_poll = False
+        if now < self._next_enc:
+            return
+        self._next_enc = now + 0.15
+        self._enc_waiting = True
+        self._enc_left = 3
+        self._enc_deadline = now + 0.45
+        self._quiet_poll = True
+        try:
+            lines = backend.send_command("enc")
+        except TransportError as exc:
+            self._enc_waiting = False
+            self._quiet_poll = False
+            self.failed.emit(str(exc))
+            return
+        # Mock answers in the send call. Serial answers arrive on the next poll.
+        self._emit_lines(lines)
+        self._note_encoder_lines(lines)
+        if not self._enc_waiting:
+            self._quiet_poll = False
 
     def _close_silent(self) -> None:
         backend = self._backend

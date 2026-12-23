@@ -63,6 +63,16 @@ so the taskbar button is not grouped with other `pythonw.exe` windows.
 Leave the camera backend on **Auto** or choose **Mock Camera**, and the
 scanner backend on **Mock Nucleo**. No SDK, no board.
 
+The **F767 Encoders** card sits beside the U575 panel. It polls `enc`
+about six times a second and shows ENC1 Gate, ENC2 Supply / Dancer 1, and
+ENC3 Take-Up / Dancer 2 as counts, revolutions (`pos / 10000`), and rpm.
+**Zero** sends `enc zero 1|2|3`; **Zero All** sends `enc zero`. The card
+does not start `enc stream`, because the F767 treats the next key as
+"stop streaming" and drops the rest of that line. The 4 Hz `LINK` line is
+shown in the card's status strip. Connect prefers `COM3`. `COM5` is the
+U575 panel port and is not opened from this card. Close PuTTY first if
+the port is busy.
+
 The command line under the readouts is the USART3 console, not the
 transport bar. `help` and `enc` behave like `console.c`. Typing `play`
 there answers `unknown command`, on the mock and on the real board.

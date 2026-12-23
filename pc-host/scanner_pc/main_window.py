@@ -28,6 +28,7 @@ from scanner_pc.transport.serial_console import list_serial_ports
 from scanner_pc.transport.status_line import ScannerStatus
 from scanner_pc.transport.worker import NucleoWorker
 from scanner_pc.widgets.camera_panel import CameraPanel
+from scanner_pc.widgets.encoder_panel import EncoderPanel
 from scanner_pc.widgets.nucleo_panel import NucleoPanel
 from scanner_pc.transport.panel import PanelSnapshot
 from scanner_pc.widgets.panel_deck import PanelDeck
@@ -49,7 +50,8 @@ class MainWindow(QMainWindow):
         self._nucleo_panel = NucleoPanel()
         self._viewport = LiveViewport()
         self._transport = PanelDeck()
-        self.setMinimumSize(1180, 860)
+        self._encoders = EncoderPanel()
+        self.setMinimumSize(1240, 860)
         self._header = _header()
 
         self._camera_panel.apply_settings(
@@ -80,6 +82,7 @@ class MainWindow(QMainWindow):
         deck_row = QHBoxLayout()
         deck_row.setContentsMargins(0, 0, 0, 0)
         deck_row.addWidget(self._transport, 0, Qt.AlignLeft | Qt.AlignTop)
+        deck_row.addWidget(self._encoders, 0, Qt.AlignLeft | Qt.AlignTop)
         deck_row.addStretch(1)
         layout.addLayout(deck_row)
         self.setCentralWidget(body)
@@ -135,7 +138,9 @@ class MainWindow(QMainWindow):
         self._nucleo.panel_changed.connect(self._transport.set_snapshot)
         self._nucleo.connected_changed.connect(self._on_nucleo_connected)
         self._nucleo.notice.connect(self._on_nucleo_notice)
-        self._nucleo.failed.connect(lambda text: self._nucleo_panel.set_notice(text, "error"))
+        self._nucleo.failed.connect(self._on_nucleo_failed)
+        self._nucleo.encoder_received.connect(self._encoders.set_reading)
+        self._nucleo.link_received.connect(self._encoders.set_link)
 
         self._camera_panel.refresh_requested.connect(self._camera.list_devices)
         self._camera_panel.connect_requested.connect(self._connect_camera)
@@ -152,6 +157,10 @@ class MainWindow(QMainWindow):
         self._nucleo_panel.disconnect_requested.connect(self._nucleo.close_backend)
         self._nucleo_panel.command_requested.connect(self._nucleo.send_command)
         self._nucleo_panel.backend_changed.connect(self._on_nucleo_backend)
+        self._encoders.refresh_requested.connect(self._refresh_ports)
+        self._encoders.connect_requested.connect(self._connect_encoders)
+        self._encoders.disconnect_requested.connect(self._nucleo.close_backend)
+        self._encoders.zero_requested.connect(self._nucleo.zero_encoder)
 
         self._transport.action.connect(self._on_panel_action)
         self._viewport.snapshot_requested.connect(self._snapshot)
@@ -196,6 +205,7 @@ class MainWindow(QMainWindow):
             ports = []
         preferred = self._nucleo_panel.selected_port() or self._cfg.nucleo_port
         self._nucleo_panel.set_ports(ports, preferred)
+        self._encoders.set_ports(ports)
 
     def _on_frame(self, packet: FramePacket) -> None:
         if self._closing:
@@ -252,10 +262,29 @@ class MainWindow(QMainWindow):
             level = "ok"
         self._camera_panel.set_notice(text, level)
 
+    def _connect_encoders(self, port: str) -> None:
+        self._nucleo_panel.apply_settings(backend="serial", port=port)
+        try:
+            ports = list_serial_ports()
+        except TransportError:
+            ports = []
+        self._nucleo_panel.set_ports(ports, port)
+        self._encoders.set_ports(ports)
+        self._nucleo.open_serial(port)
+
+    def _on_nucleo_failed(self, text: str) -> None:
+        self._nucleo_panel.set_notice(text, "error")
+        self._encoders.set_notice(text, "error")
+
     def _on_nucleo_connected(self, connected: bool) -> None:
         if self._closing:
             return
         self._nucleo_panel.set_connected(connected)
+        self._encoders.set_connected(connected)
+        if connected:
+            self._encoders.set_notice("Live encoders. Polling enc about 6 times a second.", "ok")
+        else:
+            self._encoders.set_notice("Not connected.", "info")
         if not connected:
             self._transport.set_link_mode("offline", "")
             self._nucleo_panel.set_status(None)

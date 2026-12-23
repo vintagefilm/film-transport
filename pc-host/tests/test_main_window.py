@@ -70,6 +70,24 @@ def test_window_shows_mock_video_and_play_moves_the_frame_counter(qapp, tmp_path
         assert window.nucleo_panel.readout("transport") == "STOP"
         assert window.transport_bar.width() <= 700
         assert window.transport_bar.width() < window.width() - 200
+        assert window.findChild(QPushButton, "ZeroAll") is not None
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            from PySide6.QtTest import QTest
+
+            QTest.qWait(50)
+            if window._encoders.pos_text(1) not in ("", "—"):
+                break
+        else:
+            pytest.fail("encoder panel never showed a live ENC1 reading")
+        assert "rev" in window._encoders._turns[1].text()
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and "dir" not in window._encoders.link_text():
+            from PySide6.QtTest import QTest
+
+            QTest.qWait(50)
+        assert "dir" in window._encoders.link_text()
+        assert "frame" in window._encoders.link_text()
         window.transport_bar.action.emit("tension", None)
 
         deadline = time.monotonic() + 3.0

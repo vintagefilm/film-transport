@@ -13,6 +13,10 @@ BLACKFLY_HEIGHT = 2048
 # NUCLEO-F767ZI ST-LINK virtual COM port (USART3).
 NUCLEO_PORT = "COM3"
 NUCLEO_BAUD = 115200
+# U575 panel ST-LINK port on DDR5X. The encoder panel must not open it.
+PANEL_PORT = "COM5"
+# 2500 PPR quadrature, 4x. turns = pos / 10000.
+ENCODER_COUNTS_PER_REV = 10000
 
 # motor-767 motion scale (see motor-767/README.md). 16 frames/rev.
 PULSES_PER_REV = 4000
