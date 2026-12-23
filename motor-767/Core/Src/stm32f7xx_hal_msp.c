@@ -110,6 +110,36 @@ void HAL_UART_MspInit(UART_HandleTypeDef *huart)
   }
 }
 
+void HAL_CAN_MspInit(CAN_HandleTypeDef *hcan)
+{
+  GPIO_InitTypeDef gpio = {0};
+
+  if (hcan->Instance != CAN1) {
+    return;
+  }
+
+  __HAL_RCC_CAN1_CLK_ENABLE();
+  __HAL_RCC_GPIOD_CLK_ENABLE();
+
+  /* CAN1: PD0 RX CN9-25, PD1 TX CN9-27, AF9. Do not touch PD8/PD9
+   * USART3 or PD11/PD12/PD13/PD14 encoder pins on the same port. */
+  gpio.Pin = CAN1_RX_Pin | CAN1_TX_Pin;
+  gpio.Mode = GPIO_MODE_AF_PP;
+  gpio.Pull = GPIO_NOPULL;
+  gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+  gpio.Alternate = GPIO_AF9_CAN1;
+  HAL_GPIO_Init(GPIOD, &gpio);
+}
+
+void HAL_CAN_MspDeInit(CAN_HandleTypeDef *hcan)
+{
+  if (hcan->Instance != CAN1) {
+    return;
+  }
+  __HAL_RCC_CAN1_CLK_DISABLE();
+  HAL_GPIO_DeInit(GPIOD, CAN1_RX_Pin | CAN1_TX_Pin);
+}
+
 void HAL_UART_MspDeInit(UART_HandleTypeDef *huart)
 {
   if (huart->Instance == USART3) {

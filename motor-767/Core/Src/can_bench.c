@@ -1,0 +1,199 @@
+#include "can_bench.h"
+#include "encoder_quad.h"
+#include "main.h"
+#include "motor_hw.h"
+#include "panel_link.h"
+
+extern CAN_HandleTypeDef hcan1;
+
+#define CAN_BENCH_BITRATE     1000000u
+#define CAN_BENCH_TX_WAIT_MS  8u
+
+static uint8_t can_ready;
+static uint32_t tx_count;
+static uint32_t rx_count;
+static can_bench_frame_t last_rx;
+static uint8_t last_rx_valid;
+
+static void can_bench_service(void)
+{
+  motor_hw_watchdog_refresh();
+  panel_link_poll();
+  encoder_quad_poll();
+}
+
+static void can_bench_note_rx(const CAN_RxHeaderTypeDef *hdr, const uint8_t data[8])
+{
+  uint8_t i;
+  uint8_t n = (hdr->DLC > 8u) ? 8u : (uint8_t)hdr->DLC;
+
+  last_rx.id = hdr->StdId;
+  last_rx.dlc = n;
+  for (i = 0u; i < 8u; i++) {
+    last_rx.data[i] = (i < n) ? data[i] : 0u;
+  }
+  last_rx_valid = 1u;
+  rx_count++;
+}
+
+void can_bench_drain(void)
+{
+  CAN_RxHeaderTypeDef hdr;
+  uint8_t data[8];
+
+  if (!can_ready) {
+    return;
+  }
+
+  while (HAL_CAN_GetRxFifoFillLevel(&hcan1, CAN_RX_FIFO0) > 0u) {
+    if (HAL_CAN_GetRxMessage(&hcan1, CAN_RX_FIFO0, &hdr, data) != HAL_OK) {
+      break;
+    }
+    if (hdr.IDE == CAN_ID_STD) {
+      can_bench_note_rx(&hdr, data);
+    }
+  }
+}
+
+void can_bench_init(void)
+{
+  CAN_FilterTypeDef filter = {0};
+
+  can_ready = 0u;
+  tx_count = 0u;
+  rx_count = 0u;
+  last_rx_valid = 0u;
+
+  /* Accept every standard ID into FIFO0 so a reply on Master ID 0
+   * or on the motor ID is captured. Mask 0x0000. */
+  filter.FilterBank = 0;
+  filter.FilterMode = CAN_FILTERMODE_IDMASK;
+  filter.FilterScale = CAN_FILTERSCALE_32BIT;
+  filter.FilterIdHigh = 0x0000;
+  filter.FilterIdLow = 0x0000;
+  filter.FilterMaskIdHigh = 0x0000;
+  filter.FilterMaskIdLow = 0x0000;
+  filter.FilterFIFOAssignment = CAN_RX_FIFO0;
+  filter.FilterActivation = ENABLE;
+  filter.SlaveStartFilterBank = 14;
+  if (HAL_CAN_ConfigFilter(&hcan1, &filter) != HAL_OK) {
+    Error_Handler();
+  }
+
+  if (HAL_CAN_Start(&hcan1) != HAL_OK) {
+    Error_Handler();
+  }
+
+  can_ready = 1u;
+  /* Boot safety: start listening only. No enable, torque, or scan frame. */
+}
+
+uint8_t can_bench_ready(void)
+{
+  return can_ready;
+}
+
+uint32_t can_bench_bitrate(void)
+{
+  return CAN_BENCH_BITRATE;
+}
+
+uint32_t can_bench_tx_count(void)
+{
+  return tx_count;
+}
+
+uint32_t can_bench_rx_count(void)
+{
+  return rx_count;
+}
+
+uint32_t can_bench_hal_error(void)
+{
+  return HAL_CAN_GetError(&hcan1);
+}
+
+uint32_t can_bench_hal_state(void)
+{
+  return (uint32_t)HAL_CAN_GetState(&hcan1);
+}
+
+uint8_t can_bench_flag_ewg(void)
+{
+  return (__HAL_CAN_GET_FLAG(&hcan1, CAN_FLAG_EWG) != 0U) ? 1u : 0u;
+}
+
+uint8_t can_bench_flag_epv(void)
+{
+  return (__HAL_CAN_GET_FLAG(&hcan1, CAN_FLAG_EPV) != 0U) ? 1u : 0u;
+}
+
+uint8_t can_bench_flag_bof(void)
+{
+  return (__HAL_CAN_GET_FLAG(&hcan1, CAN_FLAG_BOF) != 0U) ? 1u : 0u;
+}
+
+uint8_t can_bench_last_rx(can_bench_frame_t *frame)
+{
+  if (!last_rx_valid || frame == 0) {
+    return 0u;
+  }
+  *frame = last_rx;
+  return 1u;
+}
+
+int can_bench_send(uint32_t id, const uint8_t data[8])
+{
+  CAN_TxHeaderTypeDef hdr = {0};
+  uint32_t mailbox = 0u;
+  uint32_t start;
+
+  if (!can_ready || data == 0 || id > 0x7FFu) {
+    return -1;
+  }
+
+  hdr.StdId = id;
+  hdr.ExtId = 0u;
+  hdr.IDE = CAN_ID_STD;
+  hdr.RTR = CAN_RTR_DATA;
+  hdr.DLC = 8u;
+  hdr.TransmitGlobalTime = DISABLE;
+
+  if (HAL_CAN_AddTxMessage(&hcan1, &hdr, data, &mailbox) != HAL_OK) {
+    return -1;
+  }
+  tx_count++;
+
+  start = HAL_GetTick();
+  while (HAL_CAN_IsTxMessagePending(&hcan1, mailbox) != 0u) {
+    can_bench_service();
+    can_bench_drain();
+    if ((uint32_t)(HAL_GetTick() - start) > CAN_BENCH_TX_WAIT_MS) {
+      (void)HAL_CAN_AbortTxRequest(&hcan1, mailbox);
+      return -2;
+    }
+  }
+  return 0;
+}
+
+int can_bench_wait_rx(can_bench_frame_t *frame, uint32_t timeout_ms)
+{
+  uint32_t start = HAL_GetTick();
+  uint32_t before = rx_count;
+
+  if (!can_ready) {
+    return 0;
+  }
+
+  while ((uint32_t)(HAL_GetTick() - start) <= timeout_ms) {
+    can_bench_service();
+    can_bench_drain();
+    if (rx_count != before && last_rx_valid) {
+      if (frame != 0) {
+        *frame = last_rx;
+      }
+      return 1;
+    }
+  }
+  return 0;
+}

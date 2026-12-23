@@ -111,7 +111,7 @@ On-board only:
 | ST-LINK VCP | PD8 TX, PD9 RX (`USART3`, AF7) | 115200 8N1 |
 
 The console prints one status line about four times a second.
-Type `help` for the three-encoder bench commands.
+Type `help` for the encoder and CAN1 bench commands.
 
 ```
 LINK PLAY     dir=FWD hz= 6000 rpm= 90.00 frame=12 tension=1 lamp=0 alm=0 fault=0
@@ -227,9 +227,11 @@ The firmware does not read the switches.
 | `Core/Src/panel_link.c` | UART4 ring, `HAL_UART_Receive_IT`, error rearm, telemetry TX. |
 | `Core/Src/motor_hw.c` | TIM1 pulse count and STEP budget, the open-drain pins, LEDs, the 4 Hz log. |
 | `Core/Src/encoder_quad.c` | TIM3/TIM4/TIM8 32-bit unwrap, Z-index count, `EXTI15_10`. |
-| `Core/Src/console.c` | USART3 bench commands for the three encoders. |
+| `Core/Src/console.c` | USART3 bench commands for the three encoders and CAN1. |
+| `Core/Src/can_bench.c` | HAL CAN1 start, filter, TX/RX. Boot never transmits. |
+| `motion/cubemars_mit.c` | CubeMars MIT pack/unpack. Host-tested. No HAL. |
 | `Core/Src/main.c` | Clock (HSE bypass, 216 MHz, overdrive), 1 ms loop. |
-| `Core/Src/stm32f7xx_hal_msp.c` | USART3, UART4, TIM3, TIM4 and TIM8 clocks and pins. |
+| `Core/Src/stm32f7xx_hal_msp.c` | USART3, UART4, CAN1, TIM3, TIM4 and TIM8 clocks and pins. |
 | `test/` | Host build of `motion/` (`make test`). |
 
 Forward leaves the DIR opto off (pin released). Reverse sinks DIR.
@@ -258,6 +260,13 @@ USART3, 115200 8N1. These commands do not go out on UART4.
 | `enc stop` | stop the live print. Any key also stops it |
 | `enc zero` | set `pos` and `z_count` to 0 on all three |
 | `enc zero 1` / `2` / `3` | zero one encoder |
+| `can status` | CAN1 HAL state, 1 Mbit/s bitrate, `tx_count`, `rx_count`, `hal_err`, ESR flags, last RX |
+| `can scan` | Exit Motor Mode probe of IDs `0x01`..`0x10` |
+| `can enable [id]` | Enter Motor Mode, default `0x01` |
+| `can disable [id]` | Exit Motor Mode, default `0x01` |
+| `can zero [id]` | Zero Position, default `0x01` |
+| `can pulse [id] <nm> <ms>` | Stage 4 pulse. Rejects `|nm| > 0.15` or `ms` outside `1..200`. Always sends zero torque after |
+| `can raw <id> <b0> .. <b7>` | one raw 8-byte standard frame |
 
 `pos` is the unwrapped signed 32-bit count. `raw_cnt` is the 16-bit
 timer counter. One full shaft turn is `±10000` counts. The first Z
@@ -266,6 +275,15 @@ fills `counts_per_rev`. After a latched Z, further index edges closer
 than `GATE_ENC_Z_MIN_COUNTS` (500) are treated as ringing and ignored.
 While `enc stream` is running, the 4 Hz motor status line pauses so
 the two printers do not mix.
+
+CAN1 uses `PD0` RX (`CN9-25`) and `PD1` TX (`CN9-27`) through an
+`SN65HVD230` at 1 Mbit/s. `PCLK1` is 54 MHz, so the HAL timing is
+Prescaler 3, BS1 14 TQ, BS2 3 TQ, SJW 1 TQ, sample point 83.33%.
+Boot starts CAN1 in Normal mode and never sends an enable or torque
+frame. MIT torque uses `T_MIN/T_MAX = ±12 N·m`:
+`t_ff = (int)((nm + 12) * 4096 / 24)`. `0 N·m` is `0x800`,
+`+0.03 N·m` is `0x805`, `-0.03 N·m` is `0x7FA`. Keep the CubeMars
+parameter page at `±12 N·m` so those codes match the drive.
 
 ## Bench notes
 

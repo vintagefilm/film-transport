@@ -16,6 +16,7 @@ APP_SRCS = Core/Src/main.c \
            Core/Src/panel_link.c \
            Core/Src/encoder_quad.c \
            Core/Src/console.c \
+           Core/Src/can_bench.c \
            Core/Src/stm32f7xx_it.c \
            Core/Src/stm32f7xx_hal_msp.c \
            Core/Src/system_stm32f7xx.c \
@@ -24,7 +25,8 @@ APP_SRCS = Core/Src/main.c \
            motion/link_frame.c \
            motion/panel_motor.c \
            motion/motor_pwm.c \
-           motion/gate_z.c
+           motion/gate_z.c \
+           motion/cubemars_mit.c
 
 HAL_SRCS = $(HAL)/Src/stm32f7xx_hal.c \
            $(HAL)/Src/stm32f7xx_hal_cortex.c \
@@ -41,7 +43,8 @@ HAL_SRCS = $(HAL)/Src/stm32f7xx_hal.c \
            $(HAL)/Src/stm32f7xx_hal_tim.c \
            $(HAL)/Src/stm32f7xx_hal_tim_ex.c \
            $(HAL)/Src/stm32f7xx_hal_uart.c \
-           $(HAL)/Src/stm32f7xx_hal_uart_ex.c
+           $(HAL)/Src/stm32f7xx_hal_uart_ex.c \
+           $(HAL)/Src/stm32f7xx_hal_can.c
 
 ASM_SRC  = STM32CubeIDE/Application/User/Startup/startup_stm32f767xx.s
 LDSCRIPT = STM32CubeIDE/STM32F767ZITX_FLASH.ld
