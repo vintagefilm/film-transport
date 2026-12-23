@@ -19,6 +19,7 @@
 
 #include "main.h"
 
+#include "can_bench.h"
 #include "console.h"
 #include "encoder_quad.h"
 #include "motor_hw.h"
@@ -31,6 +32,7 @@ TIM_HandleTypeDef htim4;
 TIM_HandleTypeDef htim8;
 UART_HandleTypeDef huart3;
 UART_HandleTypeDef huart4;
+CAN_HandleTypeDef hcan1;
 
 static uint8_t pins_ready;
 
@@ -42,6 +44,7 @@ static void MX_TIM4_Init(void);
 static void MX_TIM8_Init(void);
 static void MX_USART3_UART_Init(void);
 static void MX_UART4_Init(void);
+static void MX_CAN1_Init(void);
 
 int main(void)
 {
@@ -61,6 +64,7 @@ int main(void)
   MX_TIM3_Init();
   MX_TIM4_Init();
   MX_TIM8_Init();
+  MX_CAN1_Init();
   __HAL_DBGMCU_FREEZE_TIM1();
   __HAL_DBGMCU_FREEZE_TIM3();
   __HAL_DBGMCU_FREEZE_TIM4();
@@ -72,6 +76,7 @@ int main(void)
   /* Boots stopped: TIM1 is not started, PE9 and PF13 are Hi-Z. */
   motor_hw_init();
   encoder_quad_init();
+  can_bench_init();
   console_init();
   motor_hw_watchdog_init();
   panel_link_start();
@@ -303,6 +308,32 @@ static void MX_TIM1_Init(void)
   break_dt.Break2Filter = 0;
   break_dt.AutomaticOutput = TIM_AUTOMATICOUTPUT_DISABLE;
   if (HAL_TIMEx_ConfigBreakDeadTime(&htim1, &break_dt) != HAL_OK) {
+    Error_Handler();
+  }
+}
+
+static void MX_CAN1_Init(void)
+{
+  /* CAN1 is on APB1. SystemClock_Config sets PCLK1 = 54 MHz
+   * (HCLK 216 MHz, APB1 /4). 1 Mbit/s with 0% error:
+   *   Prescaler 3, 18 tq/bit, BS1 14, BS2 3, SJW 1
+   *   bitrate = 54e6 / (3 * (1+14+3)) = 1 000 000
+   *   sample point = (1+14)/18 = 83.33%
+   * Normal mode. Filter, start, and the no-TX-on-boot rule are in
+   * can_bench_init(). */
+  hcan1.Instance = CAN1;
+  hcan1.Init.Prescaler = 3;
+  hcan1.Init.Mode = CAN_MODE_NORMAL;
+  hcan1.Init.SyncJumpWidth = CAN_SJW_1TQ;
+  hcan1.Init.TimeSeg1 = CAN_BS1_14TQ;
+  hcan1.Init.TimeSeg2 = CAN_BS2_3TQ;
+  hcan1.Init.TimeTriggeredMode = DISABLE;
+  hcan1.Init.AutoBusOff = ENABLE;
+  hcan1.Init.AutoWakeUp = DISABLE;
+  hcan1.Init.AutoRetransmission = DISABLE;
+  hcan1.Init.ReceiveFifoLocked = DISABLE;
+  hcan1.Init.TransmitFifoPriority = DISABLE;
+  if (HAL_CAN_Init(&hcan1) != HAL_OK) {
     Error_Handler();
   }
 }

@@ -1,15 +1,23 @@
 #include "console.h"
+#include "can_bench.h"
+#include "can_cli_parse.h"
+#include "cubemars_mit.h"
 #include "encoder_quad.h"
 #include "main.h"
+#include "motor_hw.h"
+#include "panel_link.h"
 
 #include <stdio.h>
 #include <string.h>
 
 extern UART_HandleTypeDef huart3;
 
-#define LINE_MAX 40u
+#define LINE_MAX 96u
 #define STREAM_MS 125u /* 8 Hz, inside the 5-10 Hz bench window */
 #define RX_RING_MASK 63u
+#define CAN_REPLY_MS 20u
+#define CAN_SCAN_MS 15u
+#define CAN_PULSE_SETTLE_MS 10u
 
 static uint8_t rx_byte;
 static volatile uint8_t rx_ring[RX_RING_MASK + 1u];
@@ -21,11 +29,19 @@ static uint8_t streaming;
 static uint8_t stream_sel; /* 0 = all, 1..3 = one encoder */
 static uint8_t stream_drop;
 static uint32_t stream_last_ms;
-static uint8_t tx_buf[192];
+static uint8_t tx_buf[256];
+
+static void console_service(void)
+{
+  motor_hw_watchdog_refresh();
+  panel_link_poll();
+  encoder_quad_poll();
+}
 
 static void console_write(const char *text, uint16_t len)
 {
   uint32_t start;
+  uint16_t off = 0u;
 
   if (text == 0 || len == 0u) {
     return;
@@ -35,14 +51,24 @@ static void console_write(const char *text, uint16_t len)
    * that transfer finishes so the two printers do not collide. */
   start = HAL_GetTick();
   while (huart3.gState != HAL_UART_STATE_READY) {
+    console_service();
     if ((uint32_t)(HAL_GetTick() - start) > 20u) {
       return;
     }
   }
-  /* 115200 8N1 is about 11.5 bytes/ms. Keep the timeout generous so
-   * multi-line help and a 3-encoder dump never truncate. */
-  (void)HAL_UART_Transmit(&huart3, (uint8_t *)text, len,
-                          ((uint32_t)len / 8U) + 50U);
+
+  /* 115200 8N1 is about 11.5 bytes/ms. Send in short chunks so help
+   * and CAN dumps cannot starve the 100 ms IWDG. */
+  while (off < len) {
+    uint16_t chunk = (uint16_t)(len - off);
+    if (chunk > 48u) {
+      chunk = 48u;
+    }
+    console_service();
+    (void)HAL_UART_Transmit(&huart3, (uint8_t *)(text + off), chunk,
+                            ((uint32_t)chunk / 8U) + 50U);
+    off = (uint16_t)(off + chunk);
+  }
 }
 
 static void console_puts(const char *text)
@@ -64,12 +90,25 @@ static void console_help(void)
       "  enc stop             stop the live print\r\n"
       "  enc zero             zero all three encoders\r\n"
       "  enc zero 1|2|3       zero one encoder\r\n"
+      "  can status           CAN1 HAL state, bitrate, tx/rx, errors\r\n"
+      "  can scan             Exit Motor Mode probe of IDs 0x01..0x10\r\n"
+      "  can enable [id]      Enter Motor Mode, default id 0x01\r\n"
+      "  can disable [id]     Exit Motor Mode, default id 0x01\r\n"
+      "  can zero [id]        Zero Position, default id 0x01\r\n"
+      "  can pulse [id] <nm> <ms>\r\n"
+      "                       Stage 4 torque pulse, |nm|<=0.15, 1..200 ms\r\n"
+      "  can raw <id> <b0> <b1> <b2> <b3> <b4> <b5> <b6> <b7>\r\n"
+      "                       send one 8-byte frame; bytes are hex\r\n"
       "While streaming, any key stops the live print.\r\n"
       "ENC1 (gate) is the Gate Counter Encoder. ENC2 (dancer1) and\r\n"
       "ENC3 (dancer2) are the dancer encoders. One shaft turn is\r\n"
       "+/-10000 counts. The first Z after boot or enc zero only\r\n"
       "latches; the next Z fills counts_per_rev. Z edges closer than\r\n"
-      "500 counts are treated as ringing.\r\n");
+      "500 counts are treated as ringing.\r\n"
+      "CAN1 is 1 Mbit/s on PD0/PD1 for the CubeMars GL60 II. Boot\r\n"
+      "starts CAN1 and never transmits. Live GL60 II flash:\r\n"
+      "P_MAX=12.5 rad, V_MAX=30 rad/s, T_MAX=10 N.m.\r\n"
+      "MIT torque: t_ff=(int)((nm+10)*4096/20). 0 N.m is 0x800.\r\n");
 }
 
 static uint8_t parse_index(const char *text)
@@ -150,6 +189,439 @@ static void split_arg(char *arg, char **first, char **second)
   }
 }
 
+static char *next_token(char **cursor)
+{
+  char *start;
+
+  while (**cursor == ' ' || **cursor == '\t') {
+    (*cursor)++;
+  }
+  if (**cursor == '\0') {
+    return 0;
+  }
+  start = *cursor;
+  while (**cursor != '\0' && **cursor != ' ' && **cursor != '\t') {
+    (*cursor)++;
+  }
+  if (**cursor != '\0') {
+    **cursor = '\0';
+    (*cursor)++;
+  }
+  return start;
+}
+
+static int parse_nm_mnm(const char *text, int32_t *out)
+{
+  int sign = 1;
+  int32_t whole = 0;
+  int32_t frac = 0;
+  int32_t scale = 1;
+  uint8_t digits = 0u;
+
+  if (text == 0 || *text == '\0') {
+    return 0;
+  }
+  if (*text == '+') {
+    text++;
+  } else if (*text == '-') {
+    sign = -1;
+    text++;
+  }
+  while (*text >= '0' && *text <= '9') {
+    whole = (whole * 10) + (*text - '0');
+    digits++;
+    text++;
+    if (whole > 10) {
+      return 0;
+    }
+  }
+  if (*text == '.') {
+    text++;
+    while (*text >= '0' && *text <= '9' && scale < 1000) {
+      frac = (frac * 10) + (*text - '0');
+      scale *= 10;
+      digits++;
+      text++;
+    }
+    while (*text >= '0' && *text <= '9') {
+      digits++;
+      text++;
+    }
+  }
+  if (digits == 0u || *text != '\0') {
+    return 0;
+  }
+  *out = sign * ((whole * 1000) + ((frac * 1000) / scale));
+  return 1;
+}
+
+static const char *can_state_name(uint32_t state)
+{
+  switch (state) {
+  case HAL_CAN_STATE_RESET:
+    return "RESET";
+  case HAL_CAN_STATE_READY:
+    return "READY";
+  case HAL_CAN_STATE_LISTENING:
+    return "LISTENING";
+  case HAL_CAN_STATE_SLEEP_PENDING:
+    return "SLEEP_PENDING";
+  case HAL_CAN_STATE_SLEEP_ACTIVE:
+    return "SLEEP_ACTIVE";
+  case HAL_CAN_STATE_ERROR:
+    return "ERROR";
+  default:
+    return "UNKNOWN";
+  }
+}
+
+static void console_print_frame(const char *tag, const can_bench_frame_t *frame)
+{
+  cubemars_mit_reply_t reply;
+  int n;
+
+  n = snprintf((char *)tx_buf, sizeof tx_buf,
+               "%s id=0x%03lX dlc=%u data=%02X %02X %02X %02X %02X %02X %02X %02X\r\n",
+               tag,
+               (unsigned long)frame->id,
+               (unsigned)frame->dlc,
+               frame->data[0], frame->data[1], frame->data[2], frame->data[3],
+               frame->data[4], frame->data[5], frame->data[6], frame->data[7]);
+  if (n > 0) {
+    console_write((char *)tx_buf, (uint16_t)n);
+  }
+
+  if (frame->dlc >= 6u) {
+    cubemars_mit_unpack_reply(frame->data, &reply);
+    n = snprintf((char *)tx_buf, sizeof tx_buf,
+                 "  mit motor_id=%u err=0x%X pos=0x%04X vel=0x%03X torque=0x%03X drv_temp=%d mot_temp=%d\r\n",
+                 (unsigned)reply.motor_id,
+                 (unsigned)reply.err,
+                 (unsigned)reply.pos,
+                 (unsigned)reply.vel,
+                 (unsigned)reply.torque,
+                 (int)reply.drive_temp_c,
+                 (int)reply.motor_temp_c);
+    if (n > 0) {
+      console_write((char *)tx_buf, (uint16_t)n);
+    }
+  }
+}
+
+static void console_print_rx_or_none(uint32_t before)
+{
+  can_bench_frame_t frame;
+
+  if (can_bench_rx_count() != before && can_bench_last_rx(&frame)) {
+    console_print_frame("rx", &frame);
+    return;
+  }
+  if (can_bench_wait_rx(&frame, CAN_REPLY_MS)) {
+    console_print_frame("rx", &frame);
+    return;
+  }
+  console_puts("rx none\r\n");
+}
+
+static int can_parse_optional_id(char **cursor, uint32_t *id)
+{
+  char *tok = next_token(cursor);
+
+  *id = CUBEMARS_MIT_DEFAULT_ID;
+  if (tok == 0) {
+    return 1;
+  }
+  return can_cli_parse_u32(tok, 0x7FFu, id);
+}
+
+static void console_can_status(void)
+{
+  can_bench_frame_t frame;
+  int n;
+
+  n = snprintf((char *)tx_buf, sizeof tx_buf,
+               "CAN1 state=%s bitrate=%lu tx_count=%lu rx_count=%lu hal_err=0x%08lX esr ewg=%u epv=%u bof=%u ready=%u\r\n",
+               can_state_name(can_bench_hal_state()),
+               (unsigned long)can_bench_bitrate(),
+               (unsigned long)can_bench_tx_count(),
+               (unsigned long)can_bench_rx_count(),
+               (unsigned long)can_bench_hal_error(),
+               (unsigned)can_bench_flag_ewg(),
+               (unsigned)can_bench_flag_epv(),
+               (unsigned)can_bench_flag_bof(),
+               (unsigned)can_bench_ready());
+  if (n > 0) {
+    console_write((char *)tx_buf, (uint16_t)n);
+  }
+  if (can_bench_last_rx(&frame)) {
+    console_print_frame("last_rx", &frame);
+  } else {
+    console_puts("last_rx none\r\n");
+  }
+}
+
+static void console_can_scan(void)
+{
+  uint8_t data[8];
+  uint32_t id;
+  uint8_t found = 0u;
+  int n;
+
+  cubemars_mit_pack_special(CUBEMARS_MIT_EXIT, data);
+  console_puts("can scan 0x01..0x10 Exit Motor Mode\r\n");
+  for (id = 0x01u; id <= 0x10u; id++) {
+    uint32_t before;
+    can_bench_frame_t frame;
+
+    can_bench_drain();
+    before = can_bench_rx_count();
+    if (can_bench_send(id, data) != 0) {
+      n = snprintf((char *)tx_buf, sizeof tx_buf,
+                   "id=0x%02lX tx fail hal_err=0x%08lX\r\n",
+                   (unsigned long)id,
+                   (unsigned long)can_bench_hal_error());
+      if (n > 0) {
+        console_write((char *)tx_buf, (uint16_t)n);
+      }
+      continue;
+    }
+    if (can_bench_rx_count() != before || can_bench_wait_rx(&frame, CAN_SCAN_MS)) {
+      found = 1u;
+      n = snprintf((char *)tx_buf, sizeof tx_buf, "reply to id=0x%02lX\r\n",
+                   (unsigned long)id);
+      if (n > 0) {
+        console_write((char *)tx_buf, (uint16_t)n);
+      }
+      if (can_bench_last_rx(&frame)) {
+        console_print_frame("rx", &frame);
+      }
+    }
+  }
+  if (!found) {
+    console_puts("can scan: no replies\r\n");
+  }
+}
+
+static void console_can_special(uint8_t cmd, char *args, const char *usage)
+{
+  uint32_t id;
+  uint8_t data[8];
+  uint32_t before;
+  int n;
+
+  if (!can_parse_optional_id(&args, &id) || next_token(&args) != 0) {
+    console_puts(usage);
+    return;
+  }
+
+  cubemars_mit_pack_special(cmd, data);
+  can_bench_drain();
+  before = can_bench_rx_count();
+  n = snprintf((char *)tx_buf, sizeof tx_buf,
+               "tx id=0x%03lX data=%02X %02X %02X %02X %02X %02X %02X %02X\r\n",
+               (unsigned long)id,
+               data[0], data[1], data[2], data[3],
+               data[4], data[5], data[6], data[7]);
+  if (n > 0) {
+    console_write((char *)tx_buf, (uint16_t)n);
+  }
+  if (can_bench_send(id, data) != 0) {
+    n = snprintf((char *)tx_buf, sizeof tx_buf,
+                 "tx fail hal_err=0x%08lX\r\n",
+                 (unsigned long)can_bench_hal_error());
+    if (n > 0) {
+      console_write((char *)tx_buf, (uint16_t)n);
+    }
+  }
+  console_print_rx_or_none(before);
+}
+
+static void console_can_pulse(char *args)
+{
+  char *tok1 = next_token(&args);
+  char *tok2 = next_token(&args);
+  char *tok3 = next_token(&args);
+  uint32_t id = CUBEMARS_MIT_DEFAULT_ID;
+  uint32_t ms = 0u;
+  int32_t nm_mnm = 0;
+  uint8_t data[8];
+  uint8_t zero[8];
+  int32_t before_pos;
+  int32_t after_pos;
+  uint32_t rx_before;
+  uint32_t start;
+  int n;
+
+  if (tok1 == 0 || tok2 == 0 || next_token(&args) != 0) {
+    console_puts("usage: can pulse [id] <nm> <ms>\r\n");
+    return;
+  }
+  if (tok3 != 0) {
+    if (!can_cli_parse_u32(tok1, 0x7FFu, &id) || !parse_nm_mnm(tok2, &nm_mnm) ||
+        !can_cli_parse_u32(tok3, 1000u, &ms)) {
+      console_puts("usage: can pulse [id] <nm> <ms>\r\n");
+      return;
+    }
+  } else if (!parse_nm_mnm(tok1, &nm_mnm) || !can_cli_parse_u32(tok2, 1000u, &ms)) {
+    console_puts("usage: can pulse [id] <nm> <ms>\r\n");
+    return;
+  }
+
+  if (nm_mnm > CUBEMARS_MIT_PULSE_MAX_MNM || nm_mnm < -CUBEMARS_MIT_PULSE_MAX_MNM) {
+    console_puts("can pulse rejected: |nm| must be <= 0.15\r\n");
+    return;
+  }
+  if (ms < 1u || ms > 200u) {
+    console_puts("can pulse rejected: ms must be 1..200\r\n");
+    return;
+  }
+
+  cubemars_mit_pack_torque(nm_mnm, data);
+  cubemars_mit_pack_torque(0, zero);
+  encoder_quad_poll();
+  before_pos = encoder_quad_pos(3u);
+
+  n = snprintf((char *)tx_buf, sizeof tx_buf,
+               "can pulse id=0x%03lX nm_mnm=%ld ms=%lu t_ff=0x%03X\r\n",
+               (unsigned long)id,
+               (long)nm_mnm,
+               (unsigned long)ms,
+               (unsigned)cubemars_mit_torque_u12(nm_mnm));
+  if (n > 0) {
+    console_write((char *)tx_buf, (uint16_t)n);
+  }
+
+  can_bench_drain();
+  rx_before = can_bench_rx_count();
+  if (can_bench_send(id, data) != 0) {
+    console_puts("tx torque fail\r\n");
+  }
+
+  start = HAL_GetTick();
+  while ((uint32_t)(HAL_GetTick() - start) < ms) {
+    console_service();
+    can_bench_drain();
+  }
+
+  /* Always drop torque, even if the pulse frame failed. */
+  if (can_bench_send(id, zero) != 0) {
+    console_puts("tx zero-torque fail\r\n");
+  }
+
+  start = HAL_GetTick();
+  while ((uint32_t)(HAL_GetTick() - start) < CAN_PULSE_SETTLE_MS) {
+    console_service();
+    can_bench_drain();
+  }
+  encoder_quad_poll();
+  after_pos = encoder_quad_pos(3u);
+
+  n = snprintf((char *)tx_buf, sizeof tx_buf,
+               "ENC3 before=%ld after=%ld delta_counts=%ld\r\n",
+               (long)before_pos,
+               (long)after_pos,
+               (long)(after_pos - before_pos));
+  if (n > 0) {
+    console_write((char *)tx_buf, (uint16_t)n);
+  }
+  console_print_rx_or_none(rx_before);
+}
+
+static void console_can_raw(char *args)
+{
+  uint32_t id;
+  uint8_t data[8];
+  uint8_t i;
+  uint32_t before;
+  int n;
+
+  {
+    char *tok = next_token(&args);
+    if (tok == 0 || !can_cli_parse_u32(tok, 0x7FFu, &id)) {
+      console_puts("usage: can raw <id> <b0> <b1> <b2> <b3> <b4> <b5> <b6> <b7>\r\n");
+      return;
+    }
+  }
+  for (i = 0u; i < 8u; i++) {
+    char *tok = next_token(&args);
+    if (tok == 0 || !can_cli_parse_hex_byte(tok, &data[i])) {
+      console_puts("usage: can raw <id> <b0> <b1> <b2> <b3> <b4> <b5> <b6> <b7>\r\n");
+      return;
+    }
+  }
+  if (next_token(&args) != 0) {
+    console_puts("usage: can raw <id> <b0> <b1> <b2> <b3> <b4> <b5> <b6> <b7>\r\n");
+    return;
+  }
+
+  can_bench_drain();
+  before = can_bench_rx_count();
+  n = snprintf((char *)tx_buf, sizeof tx_buf,
+               "tx id=0x%03lX data=%02X %02X %02X %02X %02X %02X %02X %02X\r\n",
+               (unsigned long)id,
+               data[0], data[1], data[2], data[3],
+               data[4], data[5], data[6], data[7]);
+  if (n > 0) {
+    console_write((char *)tx_buf, (uint16_t)n);
+  }
+  if (can_bench_send(id, data) != 0) {
+    console_puts("tx fail\r\n");
+  }
+  console_print_rx_or_none(before);
+}
+
+static void console_can(char *arg)
+{
+  char *verb;
+  char *rest;
+
+  if (*arg == '\0') {
+    console_puts("usage: can status | scan | enable | disable | zero | pulse | raw\r\n");
+    return;
+  }
+
+  split_arg(arg, &verb, &rest);
+
+  if (token_eq(verb, "status")) {
+    if (*rest != '\0') {
+      console_puts("usage: can status\r\n");
+      return;
+    }
+    console_can_status();
+    return;
+  }
+  if (token_eq(verb, "scan")) {
+    if (*rest != '\0') {
+      console_puts("usage: can scan\r\n");
+      return;
+    }
+    console_can_scan();
+    return;
+  }
+  if (token_eq(verb, "enable")) {
+    console_can_special(CUBEMARS_MIT_ENTER, rest, "usage: can enable [id]\r\n");
+    return;
+  }
+  if (token_eq(verb, "disable")) {
+    console_can_special(CUBEMARS_MIT_EXIT, rest, "usage: can disable [id]\r\n");
+    return;
+  }
+  if (token_eq(verb, "zero")) {
+    console_can_special(CUBEMARS_MIT_ZERO, rest, "usage: can zero [id]\r\n");
+    return;
+  }
+  if (token_eq(verb, "pulse")) {
+    console_can_pulse(rest);
+    return;
+  }
+  if (token_eq(verb, "raw")) {
+    console_can_raw(rest);
+    return;
+  }
+
+  console_puts("usage: can status | scan | enable | disable | zero | pulse | raw\r\n");
+}
+
 static void console_exec(char *cmd)
 {
   char *arg;
@@ -178,6 +650,11 @@ static void console_exec(char *cmd)
 
   if (token_eq(cmd, "help") || token_eq(cmd, "?")) {
     console_help();
+    return;
+  }
+
+  if (token_eq(cmd, "can")) {
+    console_can(arg);
     return;
   }
 
@@ -273,7 +750,7 @@ void console_init(void)
   stream_sel = 0u;
   stream_drop = 0u;
   console_rx_rearm();
-  console_puts("console: help | enc | enc stream | enc stop | enc zero\r\n");
+  console_puts("console: help | enc | enc stream | enc stop | enc zero | can\r\n");
 }
 
 uint8_t console_streaming(void)

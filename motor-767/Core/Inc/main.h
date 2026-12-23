@@ -61,6 +61,11 @@ void Error_Handler(void);
 #define ENC3_B_GPIO_Port  GPIOC
 #define ENC3_Z_Pin        GPIO_PIN_15  /* EXTI15 rising, CN7-3 */
 #define ENC3_Z_GPIO_Port  GPIOB
+/* Take-up tension motor CAN1. PD0/PD1 are FT. SN65HVD230 on 3.3 V. */
+#define CAN1_RX_Pin       GPIO_PIN_0   /* CAN1_RX AF9, CN9-25 */
+#define CAN1_RX_GPIO_Port GPIOD
+#define CAN1_TX_Pin       GPIO_PIN_1   /* CAN1_TX AF9, CN9-27 */
+#define CAN1_TX_GPIO_Port GPIOD
 
 #ifdef __cplusplus
 }
