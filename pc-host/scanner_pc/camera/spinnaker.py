@@ -75,18 +75,31 @@ class SpinnakerBackend(CameraBackend):
         PySpin = _require_pyspin()
         system = PySpin.System.GetInstance()
         cam_list = system.GetCameras()
+        cam = None
         try:
             devices: list[CameraDevice] = []
             for index in range(int(cam_list.GetSize())):
+                # PySpin keeps the camera alive while this name is bound.
+                # ReleaseInstance raises SpinnakerException -1004 if any
+                # camera handle is still held, which is what happened on
+                # DDR5X with the Blackfly attached.
                 cam = cam_list.GetByIndex(index)
-                serial, model = _identity(PySpin, cam)
-                devices.append(CameraDevice(serial or "?", model or "Unknown", "spinnaker"))
+                try:
+                    serial, model = _identity(PySpin, cam)
+                    devices.append(CameraDevice(serial or "?", model or "Unknown", "spinnaker"))
+                finally:
+                    del cam
+                    cam = None
             devices.sort(key=lambda item: (item.serial != BLACKFLY_SERIAL, item.model, item.serial))
             return devices
         finally:
+            if cam is not None:
+                del cam
+                cam = None
             try:
                 cam_list.Clear()
             finally:
+                del cam_list
                 system.ReleaseInstance()
 
     def connect(self, device_id: str | None = None) -> None:
@@ -214,6 +227,49 @@ class SpinnakerBackend(CameraBackend):
             source="spinnaker",
             device_label=self._label,
         )
+
+    def list_features(self) -> list:
+        from scanner_pc.camera.genicam import read_nodes
+
+        cam = self._require_cam()
+        nodes = read_nodes(cam.GetNodeMap())
+        try:
+            nodes.extend(read_nodes(cam.GetTLDeviceNodeMap()))
+        except Exception:
+            pass
+        try:
+            nodes.extend(read_nodes(cam.GetTLStreamNodeMap()))
+        except Exception:
+            pass
+        return nodes
+
+    def set_feature(self, name: str, value) -> None:
+        from scanner_pc.camera.genicam import needs_pause, write_node
+
+        cam = self._require_cam()
+        resume = False
+        if self._acquiring and needs_pause(name):
+            self.stop()
+            resume = True
+        try:
+            write_node(cam.GetNodeMap(), name, value)
+        finally:
+            if resume:
+                self.start()
+        if name == "ExposureTime":
+            self._exposure_us = float(value)
+        elif name == "Gain":
+            self._gain_db = float(value)
+        elif name == "TriggerMode":
+            self._trigger = TriggerMode.HARDWARE_LINE0 if str(value) == "On" else TriggerMode.FREE_RUN
+
+    def execute_feature(self, name: str) -> None:
+        from scanner_pc.camera.genicam import execute_node
+
+        cam = self._require_cam()
+        execute_node(cam.GetNodeMap(), name)
+        if name == "TriggerSoftware" and self._trigger is TriggerMode.HARDWARE_LINE0:
+            return
 
     def set_exposure_us(self, exposure_us: float) -> None:
         self._exposure_us = float(max(100.0, min(50_000.0, exposure_us)))

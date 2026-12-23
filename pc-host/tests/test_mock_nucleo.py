@@ -29,7 +29,7 @@ def test_status_line_is_four_hertz_and_parses():
     assert status.transport == "STOP"
     assert status.hz == 0
     assert status.frame == 0
-    assert status.tension == 1
+    assert status.tension == 0
     assert status.lamp == 0
     assert any("console: help" in line.text for line in first)
 

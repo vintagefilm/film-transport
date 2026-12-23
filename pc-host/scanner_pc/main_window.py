@@ -29,7 +29,8 @@ from scanner_pc.transport.status_line import ScannerStatus
 from scanner_pc.transport.worker import NucleoWorker
 from scanner_pc.widgets.camera_panel import CameraPanel
 from scanner_pc.widgets.nucleo_panel import NucleoPanel
-from scanner_pc.widgets.transport_bar import TransportBar
+from scanner_pc.transport.panel import PanelSnapshot
+from scanner_pc.widgets.panel_deck import PanelDeck
 from scanner_pc.widgets.viewport import LiveViewport
 
 
@@ -47,7 +48,8 @@ class MainWindow(QMainWindow):
         self._camera_panel = CameraPanel()
         self._nucleo_panel = NucleoPanel()
         self._viewport = LiveViewport()
-        self._transport = TransportBar()
+        self._transport = PanelDeck()
+        self.setMinimumSize(1180, 860)
         self._header = _header()
 
         self._camera_panel.apply_settings(
@@ -66,7 +68,7 @@ class MainWindow(QMainWindow):
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
         splitter.setStretchFactor(2, 0)
-        splitter.setSizes([300, 820, 360])
+        splitter.setSizes([360, 700, 340])
         splitter.setChildrenCollapsible(False)
 
         body = QWidget()
@@ -104,7 +106,7 @@ class MainWindow(QMainWindow):
         return self._camera_panel
 
     @property
-    def transport_bar(self) -> TransportBar:
+    def transport_bar(self) -> PanelDeck:
         return self._transport
 
     def closeEvent(self, event) -> None:
@@ -118,6 +120,7 @@ class MainWindow(QMainWindow):
 
     def _wire(self) -> None:
         self._camera.frame_ready.connect(self._on_frame)
+        self._camera.features_ready.connect(self._camera_panel.set_features)
         self._camera.devices_listed.connect(self._camera_panel.set_devices)
         self._camera.connected_changed.connect(self._camera_panel.set_connected)
         self._camera.notice.connect(self._on_camera_notice)
@@ -125,6 +128,7 @@ class MainWindow(QMainWindow):
 
         self._nucleo.log_line.connect(self._on_log)
         self._nucleo.status_received.connect(self._on_status)
+        self._nucleo.panel_changed.connect(self._transport.set_snapshot)
         self._nucleo.connected_changed.connect(self._on_nucleo_connected)
         self._nucleo.notice.connect(self._on_nucleo_notice)
         self._nucleo.failed.connect(lambda text: self._nucleo_panel.set_notice(text, "error"))
@@ -135,6 +139,9 @@ class MainWindow(QMainWindow):
         self._camera_panel.exposure_changed.connect(self._camera.set_exposure)
         self._camera_panel.gain_changed.connect(self._camera.set_gain)
         self._camera_panel.trigger_changed.connect(self._on_trigger)
+        self._camera_panel.feature_changed.connect(self._camera.set_feature)
+        self._camera_panel.feature_executed.connect(self._camera.execute_feature)
+        self._camera_panel.features_refresh_requested.connect(self._camera.refresh_features)
 
         self._nucleo_panel.refresh_requested.connect(self._refresh_ports)
         self._nucleo_panel.connect_requested.connect(self._connect_nucleo)
@@ -142,7 +149,7 @@ class MainWindow(QMainWindow):
         self._nucleo_panel.command_requested.connect(self._nucleo.send_command)
         self._nucleo_panel.backend_changed.connect(self._on_nucleo_backend)
 
-        self._transport.action_triggered.connect(self._nucleo.request_transport)
+        self._transport.action.connect(self._on_panel_action)
         self._viewport.snapshot_requested.connect(self._snapshot)
         self._viewport.fit_changed.connect(lambda _mode: self._save_config())
 
@@ -195,7 +202,8 @@ class MainWindow(QMainWindow):
         if self._closing:
             return
         self._nucleo_panel.set_status(status)
-        self._transport.set_active_transport(status.transport)
+        if self._nucleo_panel.backend_kind() == "serial":
+            self._transport.set_snapshot(_serial_snapshot(status))
         if self._camera_panel.trigger_mode() != "hardware_line0":
             self._last_trigger_frame = status.frame
             return
@@ -203,6 +211,17 @@ class MainWindow(QMainWindow):
             return
         self._last_trigger_frame = status.frame
         self._camera.pulse_trigger()
+
+    def _on_panel_action(self, action: str, value) -> None:
+        number = int(value) if isinstance(value, int) else None
+        self._nucleo.panel_action(action, number)
+
+    def keyPressEvent(self, event) -> None:
+        focus = self.focusWidget()
+        typing = focus is not None and focus.inherits("QLineEdit")
+        if not typing and self._transport.handle_shortcut(event.key(), event.modifiers()):
+            return
+        super().keyPressEvent(event)
 
     def _on_log(self, direction: str, text: str) -> None:
         if self._closing:
@@ -310,6 +329,33 @@ class MainWindow(QMainWindow):
             cfg.save()
         except OSError:
             pass
+
+
+def _serial_snapshot(status: ScannerStatus) -> PanelSnapshot:
+    """Map the F767 4 Hz line onto the U575 screen fields it can actually fill."""
+    fps_x100 = (status.hz * 100) // 250
+    link_ok = status.link == "LINK"
+    return PanelSnapshot(
+        link_text="767 LINK OK" if link_ok else "LINK LOST",
+        link_tone="good" if link_ok else "bad",
+        frame=status.frame,
+        fps_x100=fps_x100,
+        transport=status.transport,
+        tension_wanted=bool(status.tension),
+        tension_taut=bool(status.tension),
+        lamp_wanted=bool(status.lamp),
+        lamp_on=bool(status.lamp),
+        motor=status.hz > 0,
+        keys_text="COM3 CONSOLE",
+        hz=status.hz,
+        rpm=status.rpm,
+        direction=status.direction,
+        alarm=status.alarm,
+        fault=status.fault,
+        drop=status.drop,
+        err=status.err,
+        live_serial=True,
+    )
 
 
 def _header() -> QFrame:

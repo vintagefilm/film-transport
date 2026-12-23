@@ -94,6 +94,13 @@ class SerialConsoleBackend(NucleoBackend):
             raise TransportError(f"Write to {self._port} failed: {exc}") from exc
         return [ConsoleLine("tx", command)]
 
+    def panel_action(self, action: str, value: int | None = None) -> TransportAck:
+        del value
+        return TransportAck(
+            False,
+            _PHASE2.format(label=action, port=self._port or "COM3"),
+        )
+
     def request_transport(self, action: TransportAction) -> TransportAck:
         return TransportAck(
             False,

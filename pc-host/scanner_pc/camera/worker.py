@@ -14,6 +14,7 @@ from scanner_pc.camera.factory import create_backend, pyspin_status
 
 class CameraWorker(QThread):
     frame_ready = Signal(object)
+    features_ready = Signal(object)
     devices_listed = Signal(object)
     connected_changed = Signal(bool)
     notice = Signal(str)
@@ -54,6 +55,15 @@ class CameraWorker(QThread):
 
     def pulse_trigger(self) -> None:
         self._queue.put(("pulse",))
+
+    def refresh_features(self) -> None:
+        self._queue.put(("features",))
+
+    def set_feature(self, name: str, value) -> None:
+        self._queue.put(("set_feature", name, value))
+
+    def execute_feature(self, name: str) -> None:
+        self._queue.put(("exec_feature", name))
 
     def shutdown(self) -> None:
         self._stop = True
@@ -135,6 +145,14 @@ class CameraWorker(QThread):
             self._safe(lambda: self._backend.set_trigger_mode(TriggerMode(item[1])))
         elif op == "pulse" and self._backend is not None:
             self._backend.pulse_trigger()
+        elif op == "features":
+            self._emit_features()
+        elif op == "set_feature" and self._backend is not None:
+            self._safe(lambda: self._backend.set_feature(item[1], item[2]))
+            self._emit_features()
+        elif op == "exec_feature" and self._backend is not None:
+            self._safe(lambda: self._backend.execute_feature(item[1]))
+            self._emit_features()
 
     def _list(self, kind: str) -> None:
         try:
@@ -197,6 +215,7 @@ class CameraWorker(QThread):
             return
         self._backend = backend
         self.connected_changed.emit(True)
+        self._emit_features()
         if note:
             self.notice.emit(note)
         else:
@@ -209,6 +228,20 @@ class CameraWorker(QThread):
             self.failed.emit(str(exc))
         except Exception as exc:
             self.failed.emit(str(exc))
+
+    def _emit_features(self) -> None:
+        backend = self._backend
+        if backend is None:
+            self.features_ready.emit([])
+            return
+        reader = getattr(backend, "list_features", None)
+        if not callable(reader):
+            self.features_ready.emit([])
+            return
+        try:
+            self.features_ready.emit(reader())
+        except Exception as exc:
+            self.failed.emit(f"Could not read camera features: {exc}")
 
     def _close_silent(self) -> None:
         backend = self._backend

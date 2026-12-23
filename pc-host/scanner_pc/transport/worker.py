@@ -20,6 +20,7 @@ from scanner_pc.transport.serial_console import SerialConsoleBackend
 class NucleoWorker(QThread):
     log_line = Signal(str, str)
     status_received = Signal(object)
+    panel_changed = Signal(object)
     connected_changed = Signal(bool)
     notice = Signal(str)
     failed = Signal(str)
@@ -45,6 +46,9 @@ class NucleoWorker(QThread):
     def request_transport(self, action: TransportAction) -> None:
         self._queue.put(("transport", action))
 
+    def panel_action(self, action: str, value: int | None = None) -> None:
+        self._queue.put(("panel", action, value))
+
     def shutdown(self) -> None:
         self._stop = True
         self._queue.put(("stop",))
@@ -67,6 +71,8 @@ class NucleoWorker(QThread):
                 status = backend.status()
                 if status is not None and lines:
                     self.status_received.emit(status)
+                if lines:
+                    self._emit_panel(backend)
         finally:
             self._close_silent()
 
@@ -109,6 +115,9 @@ class NucleoWorker(QThread):
             return
         if op == "transport":
             self._transport(item[1])
+            return
+        if op == "panel":
+            self._panel(item[1], item[2])
 
     def _open(self, kind: str, port: str, baud: int) -> None:
         self._close_silent()
@@ -167,6 +176,34 @@ class NucleoWorker(QThread):
         status = backend.status()
         if status is not None and ack.applied:
             self.status_received.emit(status)
+        self._emit_panel(backend)
+
+    def _panel(self, action: str, value: int | None) -> None:
+        backend = self._backend
+        if backend is None or not backend.connected:
+            self.failed.emit("Connect the Nucleo before using the panel.")
+            return
+        handler = getattr(backend, "panel_action", None)
+        if handler is None:
+            self.failed.emit("This Nucleo backend has no panel actions.")
+            return
+        try:
+            ack = handler(action, value)
+        except TransportError as exc:
+            self.failed.emit(str(exc))
+            return
+        self.log_line.emit("info", ack.message)
+        if not ack.applied:
+            self.notice.emit(ack.message)
+        status = backend.status()
+        if status is not None:
+            self.status_received.emit(status)
+        self._emit_panel(backend)
+
+    def _emit_panel(self, backend) -> None:
+        snapshot = getattr(backend, "panel_snapshot", None)
+        if callable(snapshot):
+            self.panel_changed.emit(snapshot())
 
     def _emit_lines(self, lines: list[ConsoleLine]) -> None:
         for line in lines:

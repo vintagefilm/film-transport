@@ -99,7 +99,15 @@ class MockNucleoBackend(NucleoBackend):
         self._direction = "FWD"
         self._hz = 0
         self._frame = 0
-        self._tension = 1
+        self._tension = 0
+        self._tension_wanted = False
+        self._tension_since: float | None = None
+        self._fps_set = RUN_FPS_DEFAULT
+        self._framing = 0
+        self._exposure = 500
+        self._stopped_from = "STOP"
+        self._blocked = ""
+        self._last_step = 0
         self._lamp = 0
         self._alarm = 0
         self._fault = 0
@@ -152,6 +160,113 @@ class MockNucleoBackend(NucleoBackend):
                 lines.append(ConsoleLine("rx", part))
         return lines
 
+    def panel_action(self, action: str, value: int | None = None) -> TransportAck:
+        """U575 key or screen button. Enforces tension and the preview lamp."""
+        if not self._connected:
+            raise TransportError("Mock Nucleo is not connected.")
+        self._blocked = ""
+        self._last_step = 0
+        if action == "tension":
+            self._set_tension(not self._tension_wanted)
+            return TransportAck(True, "Mock tension " + ("on" if self._tension_wanted else "off"))
+        if action == "lamp":
+            self._set_lamp(not bool(self._lamp))
+            return TransportAck(True, "Mock preview lamp " + ("on" if self._lamp else "off"))
+        if action == "fps":
+            choices = (6, 12, 16, 18, 24)
+            index = choices.index(self._fps_set) if self._fps_set in choices else 4
+            self._fps_set = choices[(index + 1) % len(choices)]
+            self._fps = self._fps_set
+            if self._transport in ("PLAY", "PLAY_REV"):
+                self._hz = self._fps_set * PULSES_PER_FRAME
+            return TransportAck(True, f"Mock FPS SET {self._fps_set}")
+        if action == "framing" and value is not None:
+            self._framing = max(-500, min(500, int(value)))
+            return TransportAck(True, f"Mock framing {self._framing}")
+        if action == "exposure" and value is not None:
+            self._exposure = max(0, min(1000, int(value)))
+            return TransportAck(True, f"Mock exposure {self._exposure}")
+        if action == "counter_reset":
+            self._frame = 0
+            self._latest = self._make_status()
+            return TransportAck(True, "Mock counter reset")
+
+        running = {
+            "play": "PLAY",
+            "play_rev": "PLAY_REV",
+            "fast_fwd": "FAST_FWD",
+            "fast_rev": "FAST_REV",
+        }
+        if action in running and self._transport == running[action]:
+            self._stop_transport()
+            return TransportAck(True, "Mock transport STOP")
+
+        moving = action in running or action in ("step_fwd", "step_rev")
+        if moving:
+            if not self._tension:
+                self._blocked = "no_tension"
+                return TransportAck(False, "NO TENSION")
+            if self._lamp:
+                self._blocked = "lamp_on"
+                return TransportAck(False, "PREVIEW LAMP ON")
+
+        play_hz = self._fps_set * PULSES_PER_FRAME
+        fast_hz = min(24000, play_hz * 4)
+        if action == "play":
+            self._start("PLAY", "FWD", play_hz)
+        elif action == "play_rev":
+            self._start("PLAY_REV", "REV", play_hz)
+        elif action == "fast_fwd":
+            self._start("FAST_FWD", "FWD", fast_hz)
+        elif action == "fast_rev":
+            self._start("FAST_REV", "REV", fast_hz)
+        elif action == "step_fwd":
+            self._stop_transport()
+            self._frame += 1
+            self._direction = "FWD"
+            self._last_step = 1
+            self._nudge_encoders(PULSES_PER_FRAME)
+        elif action == "step_rev":
+            self._stop_transport()
+            self._frame -= 1
+            self._direction = "REV"
+            self._last_step = -1
+            self._nudge_encoders(-PULSES_PER_FRAME)
+        else:
+            return TransportAck(False, f"Unknown panel action {action}")
+        self._latest = self._make_status()
+        return TransportAck(True, f"Mock transport {self._transport}")
+
+    def panel_snapshot(self):
+        from scanner_pc.transport.panel import PanelSnapshot
+
+        taut = bool(self._tension)
+        return PanelSnapshot(
+            link_text="PC SIMULATOR",
+            link_tone="warn",
+            fps_set=self._fps_set,
+            frame=self._frame,
+            fps_x100=(self._hz * 100) // PULSES_PER_FRAME,
+            transport=self._transport,
+            stopped_from=self._stopped_from,
+            step=self._last_step,
+            blocked=self._blocked,
+            tension_wanted=self._tension_wanted,
+            tension_taut=taut,
+            lamp_wanted=bool(self._lamp),
+            lamp_on=bool(self._lamp),
+            motor=self._hz > 0,
+            framing=self._framing,
+            exposure=self._exposure,
+            hz=self._hz,
+            rpm=rpm_x100_from_hz(self._hz) / 100.0,
+            direction=self._direction,
+            alarm=self._alarm,
+            fault=self._fault,
+            drop=self._drop,
+            err=self._err,
+        )
+
     def request_transport(self, action: TransportAction) -> TransportAck:
         if not self._connected:
             raise TransportError("Mock Nucleo is not connected.")
@@ -177,6 +292,7 @@ class MockNucleoBackend(NucleoBackend):
             self._banner_pending = False
             lines.append(ConsoleLine("rx", BOOT_BANNER.strip()))
         self._advance(now)
+        self._settle_tension(now)
         if self._streaming:
             if now - self._last_stream >= _STREAM_PERIOD_S:
                 self._last_stream = now
@@ -216,8 +332,49 @@ class MockNucleoBackend(NucleoBackend):
     def port(self) -> str:
         return self._port
 
+    def _set_tension(self, on: bool) -> None:
+        self._tension_wanted = on
+        if not on:
+            self._tension = 0
+            if self._hz > 0:
+                self._stop_transport()
+        else:
+            # Firmware brings the simulated taut flag on 1000 ms after the request.
+            self._tension_since = None
+
+    def _settle_tension(self, now: float) -> None:
+        if not self._tension_wanted or self._tension:
+            return
+        if self._tension_since is None:
+            self._tension_since = now
+            return
+        if now - self._tension_since >= 1.0:
+            self._tension = 1
+
+    def _set_lamp(self, on: bool) -> None:
+        self._lamp = 1 if on else 0
+        if on and self._hz > 0:
+            self._stop_transport()
+
+    def _start(self, transport: str, direction: str, hz: int) -> None:
+        self._transport = transport
+        self._direction = direction
+        self._hz = hz
+        self._stopped_from = "STOP"
+        signed = rpm_x100_from_hz(hz)
+        self._set_encoder_rpm(signed if direction == "FWD" else -signed)
+        self._latest = self._make_status()
+
+    def _stop_transport(self) -> None:
+        if self._transport in ("PLAY", "PLAY_REV", "FAST_FWD", "FAST_REV"):
+            self._stopped_from = self._transport
+        self._transport = "STOP"
+        self._hz = 0
+        self._set_encoder_rpm(0)
+        self._latest = self._make_status()
+
     def _apply(self, action: TransportAction) -> None:
-        play_hz = self._fps * PULSES_PER_FRAME
+        play_hz = self._fps_set * PULSES_PER_FRAME
         if action is TransportAction.STOP:
             self._transport = "STOP"
             self._hz = 0
