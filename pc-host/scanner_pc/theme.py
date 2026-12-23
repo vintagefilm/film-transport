@@ -31,6 +31,19 @@ QFrame#SidePanel {
     border: 1px solid #2c3440;
     border-radius: 8px;
 }
+QFrame#PanelReadout {
+    background: #10141c;
+    border: 1px solid #2c3440;
+    border-radius: 6px;
+}
+QLabel#FrameCounter {
+    color: #f4f7fb;
+    font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+    font-size: 26px;
+    font-weight: 650;
+}
+QLabel#PanelState { color: #e8edf2; font-weight: 650; }
+QLabel#PanelInfo, QLabel#PanelLink { color: #c5d0dc; font-size: 11px; }
 QFrame#HeaderBar, QFrame#TransportBar {
     background: #181c22;
     border: 1px solid #2c3440;

@@ -77,7 +77,11 @@ class MainWindow(QMainWindow):
         layout.setSpacing(8)
         layout.addWidget(self._header)
         layout.addWidget(splitter, 1)
-        layout.addWidget(self._transport)
+        deck_row = QHBoxLayout()
+        deck_row.setContentsMargins(0, 0, 0, 0)
+        deck_row.addWidget(self._transport, 0, Qt.AlignLeft | Qt.AlignTop)
+        deck_row.addStretch(1)
+        layout.addLayout(deck_row)
         self.setCentralWidget(body)
 
         self._camera = CameraWorker(self)

@@ -1,23 +1,23 @@
-"""Virtual U575 display and the eight-key NeoKey row.
+"""Compact U575 control-panel card.
 
-The screen layout follows ``Screen1View``: FPS SET, frame counter, fps and
-timecode, link light, TENSION, LAMP, MOTOR/PREVIEW/TENSION/LIMIT, framing
-and exposure dials, and the six transport buttons ``<< <| < > |> >>``.
-The key row follows ``KEY_MAP``: spare, FAST REV, STEP BACK, PLAY REV,
-PLAY, STEP FWD, FAST FWD, spare.
+The previous screen was a 480x320 painting. The bottom bar then grew to the
+window width and ``paintEvent`` scaled X and Y separately, so the panel was
+stretched sideways. This card is native Qt widgets at a fixed width. It does
+not take leftover horizontal space.
+
+Functions follow ``Screen1View.cpp`` and ``KEY_MAP`` in ``Model.cpp``.
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
-    QWidget,
 )
 
 from scanner_pc.transport.panel import (
@@ -30,246 +30,266 @@ from scanner_pc.transport.panel import (
     look_for,
 )
 
-_SCREEN_W = 480
-_SCREEN_H = 320
+CARD_WIDTH = 700
 
 
-class NucleoScreen(QWidget):
-    """Painted 480x320 panel. Clicks map back to panel actions."""
+class _HoldLabel(QLabel):
+    """Frame counter. Hold for one second to zero it, same as the U575 screen."""
 
-    action = Signal(str, object)
+    held = Signal()
 
     def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self.setObjectName("NucleoScreen")
-        self.setMinimumSize(480, 320)
-        self._snap = PanelSnapshot()
-        self._hold = QTimer(self)
-        self._hold.setSingleShot(True)
-        self._hold.setInterval(1000)
-        self._hold.timeout.connect(self._counter_reset)
+        super().__init__("0000000", parent)
+        self.setObjectName("FrameCounter")
+        self.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(1000)
+        self._timer.timeout.connect(self._fire)
         self._holding = False
-
-    def set_snapshot(self, snap: PanelSnapshot) -> None:
-        self._snap = snap
-        self.update()
-
-    def snapshot(self) -> PanelSnapshot:
-        return self._snap
-
-    def paintEvent(self, event) -> None:
-        del event
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing, True)
-        painter.scale(self.width() / _SCREEN_W, self.height() / _SCREEN_H)
-        self._paint(painter)
-        painter.end()
 
     def mousePressEvent(self, event) -> None:
-        x, y = self._to_screen(event.position().x(), event.position().y())
-        if QRect(150, 28, 322, 68).contains(x, y):
+        if event.button() == Qt.LeftButton:
             self._holding = True
-            self._hold.start()
-            self.update()
-            return
-        hit = self._hit(x, y)
-        if hit is not None:
-            self.action.emit(hit[0], hit[1])
+            self.setStyleSheet("color: #f0aa1e;")
+            self._timer.start()
+        super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:
-        del event
+        self._cancel()
+        super().mouseReleaseEvent(event)
+
+    def _fire(self) -> None:
+        self._holding = False
+        self.setStyleSheet("")
+        self.held.emit()
+
+    def _cancel(self) -> None:
         if self._holding:
             self._holding = False
-            self._hold.stop()
-            self.update()
-
-    def wheelEvent(self, event) -> None:
-        x, y = self._to_screen(event.position().x(), event.position().y())
-        delta = 1 if event.angleDelta().y() > 0 else -1
-        if (x - 78) ** 2 + (y - 206) ** 2 <= 46 ** 2:
-            self.action.emit("framing", max(-500, min(500, self._snap.framing + delta)))
-            return
-        if (x - 402) ** 2 + (y - 206) ** 2 <= 46 ** 2:
-            self.action.emit("exposure", max(0, min(1000, self._snap.exposure + delta * 10)))
-
-    def mouseDoubleClickEvent(self, event) -> None:
-        x, y = self._to_screen(event.position().x(), event.position().y())
-        if (x - 78) ** 2 + (y - 206) ** 2 <= 46 ** 2:
-            self.action.emit("framing", 0)
-        elif (x - 402) ** 2 + (y - 206) ** 2 <= 46 ** 2:
-            self.action.emit("exposure", 500)
-
-    def _counter_reset(self) -> None:
-        self._holding = False
-        self.action.emit("counter_reset", None)
-        self.update()
-
-    def _to_screen(self, x: float, y: float) -> tuple[int, int]:
-        sx = int(x * _SCREEN_W / max(1, self.width()))
-        sy = int(y * _SCREEN_H / max(1, self.height()))
-        return sx, sy
-
-    def _hit(self, x: int, y: int) -> tuple[str, object] | None:
-        if QRect(8, 32, 130, 86).contains(x, y):
-            return ("fps", None)
-        if QRect(8, 124, 130, 30).contains(x, y):
-            return ("tension", None)
-        if QRect(342, 124, 130, 30).contains(x, y):
-            return ("lamp", None)
-        for index, (_label, action) in enumerate(SCREEN_BUTTONS):
-            if QRect(6 + index * 79, 266, 73, 50).contains(x, y):
-                return (action, None)
-        return None
-
-    def _paint(self, painter: QPainter) -> None:
-        snap = self._snap
-        painter.fillRect(0, 0, _SCREEN_W, _SCREEN_H, QColor("#10141c"))
-        tone = {"good": "#3cc864", "warn": "#f0aa1e", "bad": "#dc3232"}[snap.link_tone]
-        painter.setPen(QColor(tone))
-        painter.setFont(QFont("Segoe UI", 11, QFont.Bold))
-        painter.drawText(QRect(180, 4, 268, 26), Qt.AlignRight | Qt.AlignVCenter, snap.link_text)
-        painter.setBrush(QColor(tone))
-        painter.setPen(Qt.NoPen)
-        painter.drawRoundedRect(454, 8, 18, 18, 3, 3)
-
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor("#283042"))
-        painter.drawRect(8, 32, 130, 86)
-        painter.setPen(QColor("#ffffff"))
-        painter.setFont(QFont("Segoe UI", 28, QFont.Bold))
-        painter.drawText(QRect(8, 26, 130, 68), Qt.AlignCenter, str(snap.fps_set))
-        painter.setPen(QColor("#96a0b4"))
-        painter.setFont(QFont("Segoe UI", 9))
-        painter.drawText(QRect(8, 90, 130, 26), Qt.AlignCenter, "FPS SET")
-
-        painter.setPen(QColor("#f0aa1e") if self._holding else QColor("#ffffff"))
-        painter.setFont(QFont("Consolas", 28, QFont.Bold))
-        painter.drawText(QRect(150, 28, 322, 68), Qt.AlignRight | Qt.AlignVCenter, snap.frame_label)
-        painter.setPen(QColor("#c5d0dc"))
-        painter.setFont(QFont("Segoe UI", 10))
-        painter.drawText(QRect(150, 96, 322, 26), Qt.AlignRight | Qt.AlignVCenter, snap.info)
-
-        self._chip(painter, QRect(8, 124, 130, 30), snap.tension_label, _tension_color(snap))
-        self._chip(painter, QRect(342, 124, 130, 30), snap.lamp_label, _lamp_color(snap))
-        painter.setPen(QColor("#f0aa1e") if snap.blocked else QColor("#dce4ee"))
-        painter.setFont(QFont("Segoe UI", 11, QFont.Bold))
-        painter.drawText(QRect(140, 124, 200, 30), Qt.AlignCenter, snap.state)
-
-        lamps = (snap.motor, snap.lamp_on, snap.tension_taut, snap.limit)
-        for index, name in enumerate(LAMP_NAMES):
-            x = 144 + (index % 2) * 98
-            y = 178 + (index // 2) * 30
-            on = lamps[index]
-            painter.fillRect(x, y, 94, 26, QColor("#ffb020") if on else QColor("#283042"))
-            painter.setPen(QColor("#141414") if on else QColor("#788090"))
-            painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
-            painter.drawText(QRect(x, y, 94, 26), Qt.AlignCenter, name)
-
-        self._dial(painter, 78, 206, snap.framing, f"{snap.framing:+d}" if snap.framing else "0", "FRAMING")
-        exposure = snap.exposure
-        self._dial(painter, 402, 206, exposure - 500, f"{exposure // 10}.{exposure % 10}%", "EXPOSURE")
-
-        painter.setPen(QColor("#8b97a6"))
-        painter.setFont(QFont("Segoe UI", 8))
-        painter.drawText(QRect(8, 246, 200, 16), Qt.AlignLeft, snap.keys_text)
-
-        for index, (label, action) in enumerate(SCREEN_BUTTONS):
-            look = look_for(action, snap.transport, snap.stopped_from)
-            fill, ink = _look_colors(look)
-            rect = QRect(6 + index * 79, 266, 73, 50)
-            painter.fillRect(rect, fill)
-            painter.setPen(ink)
-            painter.setFont(QFont("Segoe UI", 14, QFont.Bold))
-            painter.drawText(rect, Qt.AlignCenter, label)
-
-    def _chip(self, painter: QPainter, rect: QRect, text: str, color: QColor) -> None:
-        painter.fillRect(rect, color)
-        painter.setPen(QColor("#141414") if color.lightness() > 140 else QColor("#e8edf2"))
-        painter.setFont(QFont("Segoe UI", 9, QFont.Bold))
-        painter.drawText(rect, Qt.AlignCenter, text)
-
-    def _dial(self, painter: QPainter, cx: int, cy: int, value: int, text: str, caption: str) -> None:
-        painter.setPen(QPen(QColor("#2c3650"), 6))
-        painter.setBrush(Qt.NoBrush)
-        painter.drawEllipse(cx - 32, cy - 32, 64, 64)
-        painter.setPen(QColor("#ffffff"))
-        painter.setFont(QFont("Segoe UI", 9, QFont.Bold))
-        painter.drawText(QRect(cx - 40, cy - 12, 80, 18), Qt.AlignCenter, text)
-        painter.setPen(QColor("#96a0b4"))
-        painter.setFont(QFont("Segoe UI", 7))
-        painter.drawText(QRect(cx - 40, cy + 28, 80, 14), Qt.AlignCenter, caption)
-        del value
+            self._timer.stop()
+            self.setStyleSheet("")
 
 
 class PanelDeck(QFrame):
-    """Display plus the physical key row, and the Phase 2 notice on COM3."""
+    """Fixed-width U575 card: readout, screen buttons, and the NeoKey row."""
 
     action = Signal(str, object)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("TransportBar")
+        self.setFixedWidth(CARD_WIDTH)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Maximum)
         self._mode = "offline"
-        self.screen = NucleoScreen()
-        self.screen.action.connect(self.action.emit)
+        self._snap = PanelSnapshot()
+
+        title = QLabel("U575 PANEL")
+        title.setObjectName("SectionTitle")
+
+        self._link = QLabel("NO MACHINE")
+        self._link.setObjectName("PanelLink")
+        self._link.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
+        self._fps = QPushButton("24")
+        self._fps.setObjectName("FpsSet")
+        self._fps.setFixedSize(72, 52)
+        self._fps.setToolTip("FPS SET — each press steps 6, 12, 16, 18, 24")
+        self._fps.clicked.connect(lambda: self.action.emit("fps", None))
+        fps_caption = QLabel("FPS SET")
+        fps_caption.setObjectName("ReadoutName")
+        fps_caption.setAlignment(Qt.AlignCenter)
+        fps_box = QVBoxLayout()
+        fps_box.setSpacing(0)
+        fps_box.addWidget(self._fps)
+        fps_box.addWidget(fps_caption)
+
+        self._frame = _HoldLabel()
+        self._frame.held.connect(lambda: self.action.emit("counter_reset", None))
+        self._frame.setToolTip("Hold for one second to zero the frame counter")
+        self._info = QLabel("WAITING FOR THE MACHINE")
+        self._info.setObjectName("PanelInfo")
+        self._info.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        counter = QVBoxLayout()
+        counter.setSpacing(0)
+        counter.addWidget(self._frame)
+        counter.addWidget(self._info)
+
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        top.addLayout(fps_box)
+        top.addLayout(counter, 1)
+
+        self._tension = QPushButton("NO TENSION")
+        self._tension.setObjectName("screenTension")
+        self._tension.setFixedHeight(28)
+        self._tension.clicked.connect(lambda: self.action.emit("tension", None))
+        self._lamp = QPushButton("LAMP OFF")
+        self._lamp.setObjectName("screenLamp")
+        self._lamp.setFixedHeight(28)
+        self._lamp.clicked.connect(lambda: self.action.emit("lamp", None))
+        self._state = QLabel("STOP")
+        self._state.setObjectName("PanelState")
+        self._state.setAlignment(Qt.AlignCenter)
+        mid = QHBoxLayout()
+        mid.setSpacing(6)
+        mid.addWidget(self._tension, 1)
+        mid.addWidget(self._state, 1)
+        mid.addWidget(self._lamp, 1)
+
+        leds = QHBoxLayout()
+        leds.setSpacing(6)
+        self._leds: list[QLabel] = []
+        for name in LAMP_NAMES:
+            led = QLabel(name)
+            led.setAlignment(Qt.AlignCenter)
+            led.setFixedHeight(22)
+            led.setObjectName("PanelLed")
+            self._leds.append(led)
+            leds.addWidget(led, 1)
+
+        self._framing = QLabel("0")
+        self._exposure = QLabel("50.0%")
+        dials = QHBoxLayout()
+        dials.setSpacing(8)
+        dials.addLayout(self._stepper("FRAMING", self._framing, "framing", -1, 1, 0))
+        dials.addLayout(self._stepper("EXPOSURE", self._exposure, "exposure", -10, 10, 500))
+
+        transport = QHBoxLayout()
+        transport.setSpacing(4)
+        self._screen_buttons: list[QPushButton] = []
+        for label, action in SCREEN_BUTTONS:
+            button = QPushButton(label)
+            button.setObjectName(f"screen_{action}")
+            button.setFixedHeight(36)
+            button.setToolTip(action.replace("_", " "))
+            button.clicked.connect(lambda _checked=False, act=action: self.action.emit(act, None))
+            self._screen_buttons.append(button)
+            transport.addWidget(button, 1)
 
         keys = QHBoxLayout()
-        keys.setSpacing(6)
+        keys.setSpacing(4)
         self._keys: list[QPushButton] = []
         for index, (label, action) in enumerate(zip(KEY_LABELS, KEY_ACTIONS)):
-            button = QPushButton(label if action else "—")
+            button = QPushButton("·" if action is None else label)
             button.setObjectName(f"key{index}")
             button.setEnabled(False)
-            button.setMinimumHeight(36)
+            button.setFixedHeight(32)
+            button.setStyleSheet("QPushButton { padding: 2px 4px; font-size: 11px; }")
             if action:
                 tip = KEY_SHORTCUTS.get(action, "")
                 button.setToolTip(f"{label}    {tip}".strip())
                 button.clicked.connect(lambda _checked=False, act=action: self.action.emit(act, None))
             else:
                 button.setToolTip("Spare key. Dark on the real NeoKey.")
+                button.setFixedWidth(28)
             self._keys.append(button)
-            keys.addWidget(button)
+            keys.addWidget(button, 0 if action is None else 1)
 
+        self._strip = QLabel("Hz —   RPM —   dir —   alm —   fault —")
+        self._strip.setObjectName("HeaderMeta")
         self._notice = QLabel()
         self._notice.setObjectName("TransportNotice")
         self._notice.setWordWrap(True)
-        self._strip = QLabel("Hz —    RPM —    dir —    alm —    fault —")
-        self._strip.setObjectName("HeaderMeta")
+
+        readout = QFrame()
+        readout.setObjectName("PanelReadout")
+        readout_layout = QVBoxLayout(readout)
+        readout_layout.setContentsMargins(8, 8, 8, 8)
+        readout_layout.setSpacing(6)
+        readout_layout.addWidget(self._link)
+        readout_layout.addLayout(top)
+        readout_layout.addLayout(mid)
+        readout_layout.addLayout(leds)
+        readout_layout.addLayout(dials)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(6)
-        title = QLabel("U575 PANEL")
-        title.setObjectName("SectionTitle")
         layout.addWidget(title)
-        layout.addWidget(self.screen, 1)
+        layout.addWidget(readout)
+        layout.addLayout(transport)
         layout.addLayout(keys)
         layout.addWidget(self._strip)
         layout.addWidget(self._notice)
         self.set_link_mode("offline", "")
+        self.set_snapshot(self._snap)
+
+    def _stepper(self, caption: str, value: QLabel, action: str, down: int, up: int, reset: int) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        name = QLabel(caption)
+        name.setObjectName("ReadoutName")
+        minus = QPushButton("−")
+        plus = QPushButton("+")
+        minus.setFixedSize(28, 26)
+        plus.setFixedSize(28, 26)
+        value.setAlignment(Qt.AlignCenter)
+        value.setMinimumWidth(52)
+        value.setObjectName("PanelDialValue")
+        minus.clicked.connect(lambda: self._nudge(action, down))
+        plus.clicked.connect(lambda: self._nudge(action, up))
+        value.setToolTip("Double-click the value to centre framing or set exposure to 50%")
+        row.addWidget(name)
+        row.addWidget(minus)
+        row.addWidget(value, 1)
+        row.addWidget(plus)
+        # Double-click reset is handled by the deck.
+        value.mouseDoubleClickEvent = lambda _event, act=action, val=reset: self.action.emit(act, val)
+        return row
+
+    def _nudge(self, action: str, delta: int) -> None:
+        if action == "framing":
+            self.action.emit("framing", max(-500, min(500, self._snap.framing + delta)))
+        else:
+            self.action.emit("exposure", max(0, min(1000, self._snap.exposure + delta)))
 
     def set_snapshot(self, snap: PanelSnapshot) -> None:
-        self.screen.set_snapshot(snap)
+        self._snap = snap
+        self._link.setText(snap.link_text)
+        tone = {"good": "#3cc864", "warn": "#f0aa1e", "bad": "#dc3232"}.get(snap.link_tone, "#dc3232")
+        self._link.setStyleSheet(f"color: {tone}; font-weight: 650;")
+        self._fps.setText(str(snap.fps_set))
+        self._frame.setText(snap.frame_label)
+        self._info.setText(snap.info)
+        self._state.setText(snap.state)
+        self._tension.setText(snap.tension_label)
+        self._lamp.setText(snap.lamp_label)
+        self._tension.setStyleSheet(_chip_style(_tension_color(snap)))
+        self._lamp.setStyleSheet(_chip_style(_lamp_color(snap)))
+        lamps = (snap.motor, snap.lamp_on, snap.tension_taut, snap.limit)
+        for led, on in zip(self._leds, lamps):
+            if on:
+                led.setStyleSheet("background: #ffb020; color: #141414; border-radius: 3px; font-weight: 650;")
+            else:
+                led.setStyleSheet("background: #283042; color: #788090; border-radius: 3px;")
+        self._framing.setText(f"{snap.framing:+d}" if snap.framing else "0")
+        exposure = snap.exposure
+        self._exposure.setText(f"{exposure // 10}.{exposure % 10}%")
         drop = "—" if snap.drop is None else str(snap.drop)
         err = "—" if snap.err is None else str(snap.err)
         self._strip.setText(
-            f"Hz {snap.hz}    RPM {snap.rpm:.2f}    dir {snap.direction}    "
-            f"alm {snap.alarm}    fault {snap.fault}    drop {drop}    err {err}"
+            f"Hz {snap.hz}   RPM {snap.rpm:.2f}   dir {snap.direction}   "
+            f"alm {snap.alarm}   fault {snap.fault}   drop {drop}   err {err}"
         )
-        self._paint_keys(snap)
+        self._paint_buttons(snap)
 
     def set_link_mode(self, mode: str, port: str) -> None:
         self._mode = mode
         enabled = mode in ("mock", "serial")
         for index, action in enumerate(KEY_ACTIONS):
             self._keys[index].setEnabled(enabled and action is not None)
+        for button in self._screen_buttons:
+            button.setEnabled(enabled)
+        self._fps.setEnabled(enabled)
+        self._tension.setEnabled(enabled)
+        self._lamp.setEnabled(enabled)
         if mode == "mock":
-            text = "Mock panel — keys, tension, lamp, FPS SET and the counter hold follow the U575 rules."
+            text = "Mock panel. Keys follow the U575 rules."
         elif mode == "serial":
             text = (
-                f"{port} is the F767 text console. The screen follows the 4 Hz line. "
-                "Keypad motion, tension, lamp, FPS SET and counter reset are not sent — "
-                "two-way transport control awaits Phase 2 firmware. help and enc still go to the board."
+                f"{port} shows the 4 Hz line. Keypad motion is not sent — "
+                "Phase 2 firmware. help and enc still work."
             )
         else:
             text = "Connect a Nucleo backend to use the panel."
@@ -298,35 +318,42 @@ class PanelDeck(QFrame):
         self.action.emit(action, None)
         return True
 
-    def _paint_keys(self, snap: PanelSnapshot) -> None:
+    def _paint_buttons(self, snap: PanelSnapshot) -> None:
+        for button, (_label, action) in zip(self._screen_buttons, SCREEN_BUTTONS):
+            look = look_for(action, snap.transport, snap.stopped_from)
+            button.setStyleSheet(_look_style(look))
         for index, action in enumerate(KEY_ACTIONS):
             look = look_for(action, snap.transport, snap.stopped_from)
-            color = {"off": "#1a1e24", "rest": "#d8dde6", "run": "#28be50", "stopped": "#dc3232"}[look]
-            ink = "#10141c" if look == "rest" else "#f4f7fb"
-            self._keys[index].setStyleSheet(
-                f"QPushButton {{ background: {color}; color: {ink}; border: 1px solid #3a4452; }}"
-            )
+            self._keys[index].setStyleSheet(_look_style(look))
 
 
-def _look_colors(look: str) -> tuple[QColor, QColor]:
+def _look_style(look: str) -> str:
+    pad = "padding: 2px 4px; font-size: 11px;"
     if look == "run":
-        return QColor("#28be50"), QColor("#ffffff")
+        return f"QPushButton {{ background: #28be50; color: #ffffff; border: 1px solid #1f8a3c; {pad} }}"
     if look == "stopped":
-        return QColor("#dc3232"), QColor("#ffffff")
-    return QColor("#ebebeb"), QColor("#141820")
+        return f"QPushButton {{ background: #dc3232; color: #ffffff; border: 1px solid #8a2020; {pad} }}"
+    if look == "off":
+        return f"QPushButton {{ background: #1a1e24; color: #5c6773; border: 1px solid #2a3140; {pad} }}"
+    return f"QPushButton {{ background: #e6eaf0; color: #141820; border: 1px solid #8b97a6; {pad} }}"
 
 
-def _tension_color(snap: PanelSnapshot) -> QColor:
+def _chip_style(color: str) -> str:
+    ink = "#141414" if color in ("#28aa5a", "#f0aa1e", "#fadc6e") else "#e8edf2"
+    return f"QPushButton {{ background: {color}; color: {ink}; border: 1px solid #3a4452; }}"
+
+
+def _tension_color(snap: PanelSnapshot) -> str:
     if not snap.tension_wanted:
-        return QColor("#283042")
+        return "#283042"
     if snap.tension_taut:
-        return QColor("#28aa5a")
-    return QColor("#f0aa1e")
+        return "#28aa5a"
+    return "#f0aa1e"
 
 
-def _lamp_color(snap: PanelSnapshot) -> QColor:
+def _lamp_color(snap: PanelSnapshot) -> str:
     if not snap.lamp_wanted:
-        return QColor("#283042")
+        return "#283042"
     if snap.lamp_on:
-        return QColor("#fadc6e")
-    return QColor("#f0aa1e")
+        return "#fadc6e"
+    return "#f0aa1e"

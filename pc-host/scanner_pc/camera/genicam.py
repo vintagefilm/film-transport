@@ -2,6 +2,10 @@
 
 The walker is duck-typed so a test can pass a fake node map. The Spinnaker
 backend passes the camera's real ``NodeMap``.
+
+Real PySpin 4.4 returns integer interface and access ids, and base ``INode``
+objects that have no ``GetValue`` / ``SetValue`` / ``Execute`` until they are
+cast to ``CFloatPtr``, ``CIntegerPtr``, ``CEnumerationPtr``, and the rest.
 """
 
 from __future__ import annotations
@@ -18,6 +22,24 @@ _KINDS = {
     "string": "string",
     "category": "category",
 }
+
+# PySpin interfaceType enums, confirmed on PySpin 4.4.0.246 with a Blackfly S.
+_INTF_KINDS = {2: "int", 3: "bool", 4: "command", 5: "float", 6: "string", 8: "category", 9: "enum"}
+_ACCESS_INTS = {1: "NA", 2: "WO", 3: "RO", 4: "RW"}
+_CASTS = {
+    "int": "CIntegerPtr",
+    "bool": "CBooleanPtr",
+    "command": "CCommandPtr",
+    "float": "CFloatPtr",
+    "string": "CStringPtr",
+    "category": "CCategoryPtr",
+    "enum": "CEnumerationPtr",
+}
+_PROBES = {"command": "Execute", "category": "GetFeatures", "enum": "GetEntries"}
+
+# Tests inject casters here so an uncast INode can be simulated without PySpin.
+_CASTERS: dict[str, object] = {}
+_ENTRY_CASTER = None
 
 
 def read_nodes(nodemap, names: list[str] | None = None) -> list[FeatureNode]:
@@ -38,6 +60,7 @@ def write_node(nodemap, name: str, value) -> None:
     access = _access(node)
     if access not in ("RW", "WO"):
         raise CameraError(f"{name} is {access}, not writable.")
+    node = _cast(node, kind)
     try:
         if kind == "float":
             node.SetValue(float(value))
@@ -46,7 +69,7 @@ def write_node(nodemap, name: str, value) -> None:
         elif kind == "bool":
             node.SetValue(bool(value))
         elif kind == "enum":
-            entry = node.GetEntryByName(str(value))
+            entry = _cast_entry(node.GetEntryByName(str(value)))
             if entry is None:
                 raise CameraError(f"{name} has no entry {value!r}.")
             node.SetIntValue(int(entry.GetValue()))
@@ -66,6 +89,7 @@ def execute_node(nodemap, name: str) -> None:
         raise CameraError(f"{name} is not on this camera.")
     if _kind(node) != "command":
         raise CameraError(f"{name} is not a command.")
+    node = _cast(node, "command")
     try:
         node.Execute()
     except Exception as exc:
@@ -74,6 +98,38 @@ def execute_node(nodemap, name: str) -> None:
 
 def needs_pause(name: str) -> bool:
     return name in LOCKED_WHILE_STREAMING
+
+
+def _cast(node, kind):
+    """Return a typed pointer for a base INode. Fakes that already expose the API pass through."""
+    if kind not in _CASTS or hasattr(node, _PROBES.get(kind, "GetValue")):
+        return node
+    factory = _CASTERS.get(kind)
+    if callable(factory):
+        return factory(node)
+    try:
+        import PySpin
+    except ImportError:
+        return node
+    caster = getattr(PySpin, _CASTS[kind], None)
+    if caster is None:
+        return node
+    return caster(node)
+
+
+def _cast_entry(entry):
+    if entry is None or hasattr(entry, "GetSymbolic"):
+        return entry
+    if callable(_ENTRY_CASTER):
+        return _ENTRY_CASTER(entry)
+    try:
+        import PySpin
+    except ImportError:
+        return entry
+    caster = getattr(PySpin, "CEnumEntryPtr", None)
+    if caster is None:
+        return entry
+    return caster(entry)
 
 
 def _iter_nodes(nodemap, names: list[str] | None):
@@ -102,7 +158,6 @@ def _node(nodemap, name: str):
     if node is None:
         return None
     available = getattr(node, "IsAvailable", None)
-    # Real PySpin uses module-level IsAvailable. A fake node can expose it.
     if callable(available):
         try:
             if not available():
@@ -123,6 +178,7 @@ def _read_one(node) -> FeatureNode | None:
     access = _access(node)
     if access == "NA":
         return None
+    node = _cast(node, kind)
     description = ""
     try:
         description = str(node.GetDescription() or "")
@@ -144,7 +200,7 @@ def _read_one(node) -> FeatureNode | None:
         elif kind == "bool":
             feature.value = bool(node.GetValue())
         elif kind == "enum":
-            current = node.GetCurrentEntry()
+            current = _cast_entry(node.GetCurrentEntry())
             feature.value = str(current.GetSymbolic())
             feature.entries = tuple(_enum_entries(node))
         elif kind == "string":
@@ -152,7 +208,6 @@ def _read_one(node) -> FeatureNode | None:
         elif kind == "category":
             feature.children = _category_children(node)
     except Exception:
-        # A node that cannot be read still belongs in the tree, marked RO.
         feature.access = "RO"
     return feature
 
@@ -164,7 +219,8 @@ def _kind(node) -> str | None:
         return None
     if isinstance(raw, str):
         return _KINDS.get(raw.lower())
-    # PySpin uses integer interface ids. Map the common ones by name if present.
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw in _INTF_KINDS:
+        return _INTF_KINDS[raw]
     for attr, kind in (
         ("intfIFloat", "float"),
         ("intfIInteger", "int"),
@@ -188,12 +244,12 @@ def _access(node) -> str:
         mode = node.GetAccessMode()
     except Exception:
         return "RO"
+    if isinstance(mode, int) and not isinstance(mode, bool) and mode in _ACCESS_INTS:
+        return _ACCESS_INTS[mode]
     text = str(mode).upper()
     for token in ("RW", "RO", "WO", "NA"):
         if token == text or text.endswith(token):
             return token
-    if mode in (4, "RW"):
-        return "RW"
     return "RO"
 
 
@@ -205,6 +261,7 @@ def _enum_entries(node) -> list[str]:
         return names
     for entry in entries:
         try:
+            entry = _cast_entry(entry)
             if hasattr(entry, "GetAccessMode") and _access(entry) == "NA":
                 continue
             names.append(str(entry.GetSymbolic()))

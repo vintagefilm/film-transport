@@ -68,6 +68,8 @@ def test_window_shows_mock_video_and_play_moves_the_frame_counter(qapp, tmp_path
             )
 
         assert window.nucleo_panel.readout("transport") == "STOP"
+        assert window.transport_bar.width() <= 700
+        assert window.transport_bar.width() < window.width() - 200
         window.transport_bar.action.emit("tension", None)
 
         deadline = time.monotonic() + 3.0
