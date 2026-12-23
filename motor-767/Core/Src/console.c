@@ -1,5 +1,6 @@
 #include "console.h"
 #include "can_bench.h"
+#include "can_cli_parse.h"
 #include "cubemars_mit.h"
 #include "encoder_quad.h"
 #include "main.h"
@@ -97,7 +98,7 @@ static void console_help(void)
       "  can pulse [id] <nm> <ms>\r\n"
       "                       Stage 4 torque pulse, |nm|<=0.15, 1..200 ms\r\n"
       "  can raw <id> <b0> <b1> <b2> <b3> <b4> <b5> <b6> <b7>\r\n"
-      "                       send one 8-byte standard frame\r\n"
+      "                       send one 8-byte frame; bytes are hex\r\n"
       "While streaming, any key stops the live print.\r\n"
       "ENC1 (gate) is the Gate Counter Encoder. ENC2 (dancer1) and\r\n"
       "ENC3 (dancer2) are the dancer encoders. One shaft turn is\r\n"
@@ -105,8 +106,9 @@ static void console_help(void)
       "latches; the next Z fills counts_per_rev. Z edges closer than\r\n"
       "500 counts are treated as ringing.\r\n"
       "CAN1 is 1 Mbit/s on PD0/PD1 for the CubeMars GL60 II. Boot\r\n"
-      "starts CAN1 and never transmits. MIT torque uses T_MIN/T_MAX\r\n"
-      "+/-12 N.m: t_ff=(int)((nm+12)*4096/24). 0 N.m is 0x800.\r\n");
+      "starts CAN1 and never transmits. Live GL60 II flash:\r\n"
+      "P_MAX=12.5 rad, V_MAX=30 rad/s, T_MAX=10 N.m.\r\n"
+      "MIT torque: t_ff=(int)((nm+10)*4096/20). 0 N.m is 0x800.\r\n");
 }
 
 static uint8_t parse_index(const char *text)
@@ -208,61 +210,6 @@ static char *next_token(char **cursor)
   return start;
 }
 
-static int parse_u32(const char *text, uint32_t max, uint32_t *out)
-{
-  uint32_t value = 0u;
-  uint8_t hex = 0u;
-  uint8_t digits = 0u;
-
-  if (text == 0 || *text == '\0') {
-    return 0;
-  }
-  if (text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) {
-    hex = 1u;
-    text += 2;
-  } else {
-    const char *p = text;
-    while (*p != '\0') {
-      if ((*p >= 'a' && *p <= 'f') || (*p >= 'A' && *p <= 'F')) {
-        hex = 1u;
-        break;
-      }
-      p++;
-    }
-  }
-
-  while (*text != '\0') {
-    uint8_t digit;
-    if (*text >= '0' && *text <= '9') {
-      digit = (uint8_t)(*text - '0');
-    } else if (hex && *text >= 'a' && *text <= 'f') {
-      digit = (uint8_t)(*text - 'a' + 10);
-    } else if (hex && *text >= 'A' && *text <= 'F') {
-      digit = (uint8_t)(*text - 'A' + 10);
-    } else {
-      return 0;
-    }
-    if (hex) {
-      if (value > (0xFFFFFFFFu / 16u)) {
-        return 0;
-      }
-      value = (value * 16u) + digit;
-    } else {
-      if (digit > 9u || value > (0xFFFFFFFFu / 10u)) {
-        return 0;
-      }
-      value = (value * 10u) + digit;
-    }
-    digits++;
-    text++;
-  }
-  if (digits == 0u || value > max) {
-    return 0;
-  }
-  *out = value;
-  return 1;
-}
-
 static int parse_nm_mnm(const char *text, int32_t *out)
 {
   int sign = 1;
@@ -284,7 +231,7 @@ static int parse_nm_mnm(const char *text, int32_t *out)
     whole = (whole * 10) + (*text - '0');
     digits++;
     text++;
-    if (whole > 12) {
+    if (whole > 10) {
       return 0;
     }
   }
@@ -384,7 +331,7 @@ static int can_parse_optional_id(char **cursor, uint32_t *id)
   if (tok == 0) {
     return 1;
   }
-  return parse_u32(tok, 0x7FFu, id);
+  return can_cli_parse_u32(tok, 0x7FFu, id);
 }
 
 static void console_can_status(void)
@@ -510,12 +457,12 @@ static void console_can_pulse(char *args)
     return;
   }
   if (tok3 != 0) {
-    if (!parse_u32(tok1, 0x7FFu, &id) || !parse_nm_mnm(tok2, &nm_mnm) ||
-        !parse_u32(tok3, 1000u, &ms)) {
+    if (!can_cli_parse_u32(tok1, 0x7FFu, &id) || !parse_nm_mnm(tok2, &nm_mnm) ||
+        !can_cli_parse_u32(tok3, 1000u, &ms)) {
       console_puts("usage: can pulse [id] <nm> <ms>\r\n");
       return;
     }
-  } else if (!parse_nm_mnm(tok1, &nm_mnm) || !parse_u32(tok2, 1000u, &ms)) {
+  } else if (!parse_nm_mnm(tok1, &nm_mnm) || !can_cli_parse_u32(tok2, 1000u, &ms)) {
     console_puts("usage: can pulse [id] <nm> <ms>\r\n");
     return;
   }
@@ -590,19 +537,17 @@ static void console_can_raw(char *args)
 
   {
     char *tok = next_token(&args);
-    if (tok == 0 || !parse_u32(tok, 0x7FFu, &id)) {
+    if (tok == 0 || !can_cli_parse_u32(tok, 0x7FFu, &id)) {
       console_puts("usage: can raw <id> <b0> <b1> <b2> <b3> <b4> <b5> <b6> <b7>\r\n");
       return;
     }
   }
   for (i = 0u; i < 8u; i++) {
     char *tok = next_token(&args);
-    uint32_t byte = 0u;
-    if (tok == 0 || !parse_u32(tok, 0xFFu, &byte)) {
+    if (tok == 0 || !can_cli_parse_hex_byte(tok, &data[i])) {
       console_puts("usage: can raw <id> <b0> <b1> <b2> <b3> <b4> <b5> <b6> <b7>\r\n");
       return;
     }
-    data[i] = (uint8_t)byte;
   }
   if (next_token(&args) != 0) {
     console_puts("usage: can raw <id> <b0> <b1> <b2> <b3> <b4> <b5> <b6> <b7>\r\n");

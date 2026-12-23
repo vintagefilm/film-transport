@@ -230,6 +230,7 @@ The firmware does not read the switches.
 | `Core/Src/console.c` | USART3 bench commands for the three encoders and CAN1. |
 | `Core/Src/can_bench.c` | HAL CAN1 start, filter, TX/RX. Boot never transmits. |
 | `motion/cubemars_mit.c` | CubeMars MIT pack/unpack. Host-tested. No HAL. |
+| `motion/can_cli_parse.c` | CAN CLI ID and hex-byte parsing. Host-tested. No HAL. |
 | `Core/Src/main.c` | Clock (HSE bypass, 216 MHz, overdrive), 1 ms loop. |
 | `Core/Src/stm32f7xx_hal_msp.c` | USART3, UART4, CAN1, TIM3, TIM4 and TIM8 clocks and pins. |
 | `test/` | Host build of `motion/` (`make test`). |
@@ -266,7 +267,7 @@ USART3, 115200 8N1. These commands do not go out on UART4.
 | `can disable [id]` | Exit Motor Mode, default `0x01` |
 | `can zero [id]` | Zero Position, default `0x01` |
 | `can pulse [id] <nm> <ms>` | Stage 4 pulse. Rejects `|nm| > 0.15` or `ms` outside `1..200`. Always sends zero torque after |
-| `can raw <id> <b0> .. <b7>` | one raw 8-byte standard frame |
+| `can raw <id> <b0> .. <b7>` | one raw 8-byte standard frame. Data bytes are hex, with or without `0x` |
 
 `pos` is the unwrapped signed 32-bit count. `raw_cnt` is the 16-bit
 timer counter. One full shaft turn is `±10000` counts. The first Z
@@ -280,10 +281,10 @@ CAN1 uses `PD0` RX (`CN9-25`) and `PD1` TX (`CN9-27`) through an
 `SN65HVD230` at 1 Mbit/s. `PCLK1` is 54 MHz, so the HAL timing is
 Prescaler 3, BS1 14 TQ, BS2 3 TQ, SJW 1 TQ, sample point 83.33%.
 Boot starts CAN1 in Normal mode and never sends an enable or torque
-frame. MIT torque uses `T_MIN/T_MAX = ±12 N·m`:
-`t_ff = (int)((nm + 12) * 4096 / 24)`. `0 N·m` is `0x800`,
-`+0.03 N·m` is `0x805`, `-0.03 N·m` is `0x7FA`. Keep the CubeMars
-parameter page at `±12 N·m` so those codes match the drive.
+frame. Live GL60 II flash ranges are `P_MAX = ±12.5 rad`,
+`V_MAX = ±30 rad/s`, `T_MAX = ±10 N·m`. MIT torque uses
+`t_ff = (int)((nm + 10) * 4096 / 20)`. `0 N·m` is `0x800`,
+`+0.03 N·m` is `0x806`, `-0.03 N·m` is `0x7F9`.
 
 ## Bench notes
 

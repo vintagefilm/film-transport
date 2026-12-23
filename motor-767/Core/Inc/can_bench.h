@@ -1,5 +1,6 @@
 /* CAN1 bench for the CubeMars GL60 II take-up tension motor.
- * HAL only. Boot starts the peripheral and never transmits. */
+ * HAL only. Boot starts the peripheral and never transmits.
+ * Live MIT ranges: P_MAX ±12.5 rad, V_MAX ±30 rad/s, T_MAX ±10 N·m. */
 #ifndef CAN_BENCH_H
 #define CAN_BENCH_H
 

@@ -1,23 +1,27 @@
 /* CubeMars GL60 II MIT-mode CAN packing. No HAL types.
  *
- * Torque uses the CubeMars float_to_uint map with T_MIN = -12 N·m and
- * T_MAX = +12 N·m. That range is what makes +0.03 N·m encode as t_ff
- * 0x805 on this bench (SBL-WIR-006). Factory default in the CubeMars
- * manual is ±10 N·m; keep the drive parameter page at ±12 N·m.
+ * Live flash on Joanne's GL60 II KV28 (read over S-Link):
+ *   P_MAX = 12.5 rad, V_MAX = 30.0 rad/s, T_MAX = 10.0 N·m.
  *
- *   t_ff = (int)((t_nm - T_MIN) * (4096 / (T_MAX - T_MIN)))
- *        = (int)((t_mnm + 12000) * 64 / 375)
+ * Torque uses the CubeMars float_to_uint map with T_MIN = -10 N·m and
+ * T_MAX = +10 N·m:
  *
- * 0.00 N·m -> 0x800, +0.03 N·m -> 0x805, -0.03 N·m -> 0x7FA.
+ *   t_ff = (int)((t_nm + 10.0) * 4096 / 20.0)
+ *        = (int)((t_mnm + 10000) * 256 / 1250)
+ *
+ * 0.00 N·m -> 0x800, +0.03 N·m -> 0x806, -0.03 N·m -> 0x7F9.
  * Position 0 and velocity 0 use the bench MIT zeros 0x7FFF and 0x7FF,
- * so a zero-torque command is 7F FF 7F F0 00 00 08 00. */
+ * so a zero-torque command is 7F FF 7F F0 00 00 08 00.
+ * V_MAX is ±30 rad/s; this bench still commands v_des = 0. */
 #ifndef CUBEMARS_MIT_H
 #define CUBEMARS_MIT_H
 
 #include <stdint.h>
 
-#define CUBEMARS_MIT_T_MIN_MNM     (-12000)
-#define CUBEMARS_MIT_T_MAX_MNM     12000
+#define CUBEMARS_MIT_P_MAX_MRAD    12500
+#define CUBEMARS_MIT_V_MAX_MRAD_S  30000
+#define CUBEMARS_MIT_T_MIN_MNM     (-10000)
+#define CUBEMARS_MIT_T_MAX_MNM     10000
 #define CUBEMARS_MIT_PULSE_MAX_MNM 150
 #define CUBEMARS_MIT_DEFAULT_ID    0x01u
 

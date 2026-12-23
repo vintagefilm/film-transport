@@ -10,8 +10,15 @@ uint16_t cubemars_mit_torque_u12(int32_t torque_mnm)
     x = CUBEMARS_MIT_T_MAX_MNM;
   }
 
-  /* Integer form of CubeMars float_to_uint for ±12 N·m, 12 bits. */
-  return (uint16_t)(((x + 12000) * 64) / 375);
+  /* Integer form of CubeMars float_to_uint for ±10 N·m, 12 bits.
+   * The published map can land on 4096 at +T_MAX; keep the field 12-bit. */
+  {
+    uint32_t raw = (uint32_t)(((x + 10000) * 256) / 1250);
+    if (raw > 0xFFFu) {
+      raw = 0xFFFu;
+    }
+    return (uint16_t)raw;
+  }
 }
 
 void cubemars_mit_pack_special(uint8_t cmd, uint8_t data[8])

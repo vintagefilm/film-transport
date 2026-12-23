@@ -3,7 +3,7 @@ CC      = gcc
 CFLAGS  = -std=c11 -Wall -Wextra -Werror -Wshadow -I../motion
 PANEL_SRCS = test_panel_motor.c ../motion/panel_motor.c ../motion/link_frame.c ../motion/motor_pwm.c
 Z_SRCS     = test_gate_z.c ../motion/gate_z.c
-MIT_SRCS   = test_cubemars_mit.c ../motion/cubemars_mit.c
+MIT_SRCS   = test_cubemars_mit.c ../motion/cubemars_mit.c ../motion/can_cli_parse.c
 
 .PHONY: all clean
 

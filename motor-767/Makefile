@@ -26,7 +26,8 @@ APP_SRCS = Core/Src/main.c \
            motion/panel_motor.c \
            motion/motor_pwm.c \
            motion/gate_z.c \
-           motion/cubemars_mit.c
+           motion/cubemars_mit.c \
+           motion/can_cli_parse.c
 
 HAL_SRCS = $(HAL)/Src/stm32f7xx_hal.c \
            $(HAL)/Src/stm32f7xx_hal_cortex.c \

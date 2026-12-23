@@ -1,8 +1,12 @@
 #include "can_bench.h"
+#include "cubemars_mit.h"
 #include "encoder_quad.h"
 #include "main.h"
 #include "motor_hw.h"
 #include "panel_link.h"
+
+/* Live GL60 II flash: P_MAX ±12.5 rad, V_MAX ±30 rad/s, T_MAX ±10 N·m.
+ * cubemars_mit packs t_ff with that T_MAX. */
 
 extern CAN_HandleTypeDef hcan1;
 
