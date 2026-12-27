@@ -38,7 +38,7 @@ Connector numbers below were checked against the firmware in this repo and, for 
 
 ### Jumpers and do-not-use pins
 
-- **`JP6` stays ON.** Ethernet RMII on `PA7` is preserved. UM1974 Table 11: `PA7` is Ethernet “RMII RX Data Valid”, and `JP6` ON is the Ethernet configuration. DS11532 Table 13 calls the same alternate function `ETH_RMII_CRS_DV` (AF11). UM1974 Table 19 footnote 2: with `JP6` ON, `PA7` is also tied to `CN9` pin 15. Encoder 1 does not use `PA7`, `CN7-14`, or `CN9-15`. All three encoders need **zero jumper changes**.
+- **`JP6` stays ON.** Ethernet RMII on `PA7` is preserved. UM1974 Table 11: `PA7` is Ethernet “RMII RX Data Valid”, and `JP6` ON is the Ethernet configuration. DS11532 Table 13 calls the same alternate function `ETH_RMII_CRS_DV` (AF11). UM1974 Table 19 footnote 2: with `JP6` ON, `PA7` is also tied to `CN9` pin 15. Encoder 1 does not use `PA7`, `CN7-14`, or `CN9-15`. The Gate Counter Encoder needs **zero jumper changes**.
 - **`PA6` (`CN7-12`) and `PA7` (`CN7-14`) are no longer used by Encoder 1.** `PA7` stays with Ethernet while `JP6` is ON.
 - **`CN7-10` (`PA5`, D13) is `TTa` — 3.3 V only. Do not use it for 5 V signals.** DS11532 Table 11. Default solder bridges leave the green LED on `PB0` (`SB120` ON, `SB119` OFF), so `PA5` is not the LED, and it is still forbidden for 5 V.
 - **`CN10-9` is `PC2` (A7), not ground.** Signal ground on this header is **`CN10-5`** (inner-row GND). UM1974 Table 19 also has GND on `CN10-17`, `CN10-22`, and `CN10-27`.
@@ -53,7 +53,15 @@ Connector numbers below were checked against the firmware in this repo and, for 
 
 That load stays inside the UM1974 USB budget. §7.4.1 and Table 6: with `JP1` OFF the board and its shield may draw **300 mA maximum** from the ST-LINK USB connector. `LD5` lights only above the 500 mA hardware limit; the allowed USB budget is still 300 mA.
 
-**3-encoder power rule.** Three `CALT GHS38-06G2500BML5` encoders draw up to 450 mA, which is over the 300 mA USB limit. They need an external regulated **5.0 V** supply of at least **0.6 A**, with its common ground on **`CN10-5`**. **Never connect that external +5 V to `CN8-9`.** `CN8-9` is an output from the Nucleo when the board is USB-powered. Feeding it from another 5 V supply back-powers the USB rail.
+**3-encoder power rule.** Three `CALT GHS38-06G2500BML5` encoders draw up to 450 mA, which is over the 300 mA USB limit. They need an external regulated **5.0 V** supply of at least **0.6 A**, with its common ground on **`CN10-5`**. **Never connect that external +5 V to `CN8-9`.** `CN8-9` is an output from the Nucleo when the board is USB-powered. Feeding it from another 5 V supply back-powers the USB rail. As of Dec 27, 2026 only the Gate Counter Encoder (ENC1) is fitted, so this rule applies again only if ENC2 and ENC3 are restored.
+
+### Gate Counter Encoder adapter (reported Dec 27, 2026)
+
+Joanne reported that the Gate Counter Encoder (ENC1, `CALT GHS38-06G2500BML5`) connects through an **Encoder Adapter Board** (breadboard). That board has three **10 kΩ** pull-up resistors to 5 V, one each on A, B, and Z. The pull-ups are required. Without them, one revolution gave **3,300** counts and **15** Z counts instead of **10,000** counts.
+
+The exact 5 V feed point for those pull-ups, and the breadboard positions, are **not recorded**. Do not invent a `CN` pin or a breadboard hole for them. Reference chart: **SBL-WIR-012 v2.0**.
+
+ENC2 and ENC3 have been physically removed. Their former Zio pins stay listed below so a later restore does not invent a new assignment. Firmware may still print `enc 2` and `enc 3`; those inputs are no longer wired.
 
 Verified grounds in use:
 
@@ -73,7 +81,7 @@ Zio pin checked against UM1974 Rev 11 Table 19 and `motor-767/` (`motor-767.ioc`
 | `CN10-2` | `PF13` (`FT`) | GPIO output, open-drain, no pull. Firmware name `DIR-`. | `iSV57T-180S` `DIR-` | Sinks only. Anode `DIR+` is the same `CN8-9` WAGO 5 V. Forward releases the pin; reverse sinks it. `main.h` also calls this J1-15. | Live |
 | `CN10-8` | `PF14` (`FT`) | GPIO input, pull-up. | `iSV57T-180S` `ALM-`, drive plug pin 6 | Low while healthy, high on a latched fault. Firmware treats high as fault. CubeMX label and the `main.h` comment still say `ALM+`; the bench wire is plug pin 6 (`ALM-`). `main.h` also calls this J1-18. | Live |
 | `CN10-5` | GND | Ground | `iSV57T-180S` `ALM+`, drive plug pin 5, and signal ground | Inner-row GND. Also the external 5 V common ground when that supply is used. | Live |
-| `CN8-9` | `+5V` | 5 V output from the Nucleo | WAGO splitter → `PUL+`, `DIR+`, and Encoder 1 `+5V` (single-encoder bench only) | Occupied. About 20 mA for the optos plus ≤150 mA for one encoder. See the 3-encoder rule before adding encoders. | Live, occupied |
+| `CN8-9` | `+5V` | 5 V output from the Nucleo | WAGO splitter → `PUL+`, `DIR+`, and Encoder 1 `+5V` (single-encoder bench only) | Occupied. About 20 mA for the optos plus ≤150 mA for one encoder. See the 3-encoder rule before adding encoders. The Encoder Adapter Board pull-up 5 V feed is a separate, unrecorded point. | Live, occupied |
 | `CN8-6` | `PC10` (`FT`) | `UART4_TX` AF8, 115200 8N1, 3.3 V | Panel `PC11` RX (`USART3` on the U575) | TX and RX are crossed. Pull-up in `HAL_UART_MspInit`. | Live |
 | `CN8-8` | `PC11` (`FT`) | `UART4_RX` AF8, 115200 8N1, 3.3 V | Panel `PC10` TX (`USART3` on the U575) | Crossed with the row above. | Live |
 | `CN8-11` | GND | Ground | Panel `CN8-11` | Third wire of the panel link. | Live |
@@ -86,21 +94,21 @@ Zio pin checked against UM1974 Rev 11 Table 19 and `motor-767/` (`motor-767.ioc`
 
 ### Assigned / planned bench wiring (verified 5 V-tolerant `FT` pins)
 
-These pins are **not in `motor-767.ioc` yet**. Zio numbers are UM1974 Table 19. `FT` is DS11532 Table 11. Alternate functions are DS11532 Table 13. `SB121` ON / `SB122` OFF stay at the default, so `CN7-14` stays `PA7` for Ethernet. Encoder 1 B is `CN7-13`, which Table 19 connects directly to `PB5`.
+Zio numbers are UM1974 Table 19. `FT` is DS11532 Table 11. Alternate functions are DS11532 Table 13. `SB121` ON / `SB122` OFF stay at the default, so `CN7-14` stays `PA7` for Ethernet. Encoder 1 B is `CN7-13`, which Table 19 connects directly to `PB5`. Pin assignments below are unchanged. ENC1 reaches the Nucleo through the Encoder Adapter Board. ENC2 and ENC3 are physically removed as of Dec 27, 2026.
 
 | Zio Pin | MCU Pin | Peripheral / Mode | Connected To | Wire / Notes | Status |
 |---|---|---|---|---|---|
-| `CN7-19` | `PB4` (`FT`) | `TIM3_CH1` AF2, single-ended | Encoder 1 A, Gate Idler, green | `CALT GHS38-06G2500BML5`. UM1974 Table 19: `CN7-19` is D25 / `PB4`. DS11532 Table 11: `PB4` is `FT`. At reset `PB4` is `NJTRST` (DS11532 Table 11 and Table 13 AF0). HAL / CubeMX remaps it to `TIM3_CH1` AF2. `A-` heat-shrunk, not connected. | Planned |
-| `CN7-13` | `PB5` (`FT`) | `TIM3_CH2` AF2, single-ended | Encoder 1 B, white | UM1974 Table 19: `CN7-13` is D22 / `PB5`, connected directly to `PB5`. DS11532 Table 11: `PB5` is `FT`. `SB121`/`SB122` stay default and only switch `CN7-14` (D11). `B-` heat-shrunk. | Planned |
-| `CN7-16` | `PD14` (`FT`) | GPIO `EXTI14` | Encoder 1 Z, yellow | Unchanged. Index. `Z-` heat-shrunk. `PD14` can also be `TIM4_CH3` AF2; this assignment is the EXTI input. | Planned |
-| `CN8-9` | `+5V` | 5 V output | Encoder 1 `+5V`, red | WAGO splitter already on `CN8-9`. Single-encoder bench only (≤150 mA). Three encoders use the external 5 V rule above. | Planned (1-enc bench) |
+| `CN7-19` | `PB4` (`FT`) | `TIM3_CH1` AF2, single-ended | Gate Counter Encoder A, green, through the Encoder Adapter Board | `CALT GHS38-06G2500BML5`. UM1974 Table 19: `CN7-19` is D25 / `PB4`. DS11532 Table 11: `PB4` is `FT`. At reset `PB4` is `NJTRST` (DS11532 Table 11 and Table 13 AF0). HAL / CubeMX remaps it to `TIM3_CH1` AF2. `A-` heat-shrunk, not connected. Adapter board has a 10 kΩ pull-up from A to 5 V. | Live |
+| `CN7-13` | `PB5` (`FT`) | `TIM3_CH2` AF2, single-ended | Gate Counter Encoder B, white, through the Encoder Adapter Board | UM1974 Table 19: `CN7-13` is D22 / `PB5`, connected directly to `PB5`. DS11532 Table 11: `PB5` is `FT`. `SB121`/`SB122` stay default and only switch `CN7-14` (D11). `B-` heat-shrunk. Adapter board has a 10 kΩ pull-up from B to 5 V. | Live |
+| `CN7-16` | `PD14` (`FT`) | GPIO `EXTI14` | Gate Counter Encoder Z, yellow, through the Encoder Adapter Board | Index. `Z-` heat-shrunk. `PD14` can also be `TIM4_CH3` AF2; this assignment is the EXTI input. Adapter board has a 10 kΩ pull-up from Z to 5 V. | Live |
+| `CN8-9` | `+5V` | 5 V output | Encoder 1 `+5V`, red | WAGO splitter already on `CN8-9`. Single-encoder bench only (≤150 mA). Three encoders use the external 5 V rule above. This row is the encoder supply recorded earlier; the adapter-board pull-up 5 V feed point is not recorded. | Live (1-enc bench) |
 | `CN7-8` | GND | Ground | Encoder 1 GND, black | Verified GND, in use for the Encoder 1 bench test. | In use |
-| `CN10-21` | `PD12` (`FT`) | `TIM4_CH1` AF2 | Encoder 2 A, Dancer | Single-ended. | Planned |
-| `CN10-19` | `PD13` (`FT`) | `TIM4_CH2` AF2 | Encoder 2 B, Dancer | Single-ended. | Planned |
-| `CN10-23` | `PD11` (`FT`) | GPIO EXTI (optional Z) | Encoder 2 Z, Dancer | Optional. No timer AF on AF2 for `PD11`. | Planned, optional |
-| `CN7-1` | `PC6` (`FT`) | `TIM8_CH1` AF3 | Encoder 3 A, Dancer | `PC6` is also `TIM3_CH1` AF2. Encoder 3 uses AF3. Encoder 1 owns `TIM3` on `PB4`/`PB5`. | Planned |
-| `CN7-11` | `PC7` (`FT`) | `TIM8_CH2` AF3 | Encoder 3 B, Dancer | `PC7` is also `TIM3_CH2` AF2. Encoder 3 uses AF3. | Planned |
-| `CN7-3` | `PB15` (`FT`) | GPIO EXTI15 | Encoder 3 Z, yellow | Verified wired. Tested Dec 23, 2026: 9,996 / 10,004 counts/rev across Z. `PB15` is also `TIM8_CH3N` AF3; leave that channel off so the index pin stays GPIO. | Live |
+| `CN10-21` | `PD12` (`FT`) | `TIM4_CH1` AF2 | Encoder 2 A, Dancer | Former assignment. ENC2 physically removed Dec 27, 2026. Do not reassign this pin. | Removed |
+| `CN10-19` | `PD13` (`FT`) | `TIM4_CH2` AF2 | Encoder 2 B, Dancer | Former assignment. ENC2 physically removed Dec 27, 2026. Do not reassign this pin. | Removed |
+| `CN10-23` | `PD11` (`FT`) | GPIO EXTI (optional Z) | Encoder 2 Z, Dancer | Former optional Z. ENC2 physically removed Dec 27, 2026. No timer AF on AF2 for `PD11`. Do not reassign this pin. | Removed |
+| `CN7-1` | `PC6` (`FT`) | `TIM8_CH1` AF3 | Encoder 3 A, Dancer | Former assignment. ENC3 physically removed Dec 27, 2026. `PC6` is also `TIM3_CH1` AF2. Encoder 3 used AF3. Encoder 1 owns `TIM3` on `PB4`/`PB5`. Do not reassign this pin. | Removed |
+| `CN7-11` | `PC7` (`FT`) | `TIM8_CH2` AF3 | Encoder 3 B, Dancer | Former assignment. ENC3 physically removed Dec 27, 2026. `PC7` is also `TIM3_CH2` AF2. Encoder 3 used AF3. Do not reassign this pin. | Removed |
+| `CN7-3` | `PB15` (`FT`) | GPIO EXTI15 | Encoder 3 Z, yellow | Former assignment. Tested Dec 23, 2026 while fitted: 9,996 / 10,004 counts/rev across Z. ENC3 physically removed Dec 27, 2026. `PB15` is also `TIM8_CH3N` AF3; leave that channel off so the index pin stays GPIO. Do not reassign this pin. | Removed |
 
 Encoder `A-` / `B-` / `Z-` leads stay individually heat-shrunk. They are not landed on the Nucleo.
 
@@ -226,3 +234,5 @@ Until that PR, treat every `TBD (verify)` cell as unassigned at the connector ev
 - `common/link_protocol.h`, root `README.md`
 - UM1974 Rev 11: Table 6, Table 11, Table 12, Table 19, §7.4.1, §7.15
 - DS11532 Rev 9: Table 11, Table 13
+- Joanne bench report, Dec 27, 2026: Gate Counter Encoder through the Encoder Adapter Board; ENC2 and ENC3 removed
+- SBL-WIR-012 v2.0
