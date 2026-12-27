@@ -1,5 +1,8 @@
-/* Three 2500 PPR quadrature encoders, 10000 counts/rev in TI12.
- * ENC1 Gate Counter TIM3, ENC2 Dancer 1 TIM4, ENC3 Dancer 2 TIM8. */
+/* Quadrature encoder support, 2500 PPR, 10000 counts/rev in TI12.
+ * ENC1 Gate Counter Encoder on TIM3 is the encoder still fitted.
+ * ENC2 (TIM4) and ENC3 (TIM8) were removed from the machine. Their
+ * timer and Z-index support stays in this build so the existing
+ * `enc 2` / `enc 3` console lines keep the same format. */
 #ifndef ENCODER_QUAD_H
 #define ENCODER_QUAD_H
 

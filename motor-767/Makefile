@@ -11,8 +11,11 @@ SIZE    = arm-none-eabi-size
 HAL = Drivers/STM32F7xx_HAL_Driver
 DEV = Drivers/CMSIS/Device/ST/STM32F7xx
 
+RTOS = Middlewares/Third_Party/FreeRTOS/Source
+
 APP_SRCS = Core/Src/main.c \
-           Core/Src/app_loop.c \
+           Core/Src/app_freertos.c \
+           Core/Src/freertos.c \
            Core/Src/motor_hw.c \
            Core/Src/panel_link.c \
            Core/Src/encoder_quad.c \
@@ -20,6 +23,7 @@ APP_SRCS = Core/Src/main.c \
            Core/Src/can_bench.c \
            Core/Src/stm32f7xx_it.c \
            Core/Src/stm32f7xx_hal_msp.c \
+           Core/Src/stm32f7xx_hal_timebase_tim.c \
            Core/Src/system_stm32f7xx.c \
            Core/Src/syscalls.c \
            Core/Src/sysmem.c \
@@ -29,6 +33,17 @@ APP_SRCS = Core/Src/main.c \
            motion/gate_z.c \
            motion/cubemars_mit.c \
            motion/can_cli_parse.c
+
+RTOS_SRCS = $(RTOS)/tasks.c \
+            $(RTOS)/queue.c \
+            $(RTOS)/list.c \
+            $(RTOS)/timers.c \
+            $(RTOS)/event_groups.c \
+            $(RTOS)/stream_buffer.c \
+            $(RTOS)/croutine.c \
+            $(RTOS)/CMSIS_RTOS_V2/cmsis_os2.c \
+            $(RTOS)/portable/GCC/ARM_CM7/r0p1/port.c \
+            $(RTOS)/portable/MemMang/heap_4.c
 
 HAL_SRCS = $(HAL)/Src/stm32f7xx_hal.c \
            $(HAL)/Src/stm32f7xx_hal_cortex.c \
@@ -54,7 +69,9 @@ LDSCRIPT = STM32CubeIDE/STM32F767ZITX_FLASH.ld
 CPU  = -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard
 DEFS = -DSTM32F767xx -DUSE_HAL_DRIVER
 INCS = -ICore/Inc -Imotion -I$(HAL)/Inc -I$(HAL)/Inc/Legacy \
-       -I$(DEV)/Include -IDrivers/CMSIS/Include -I../common
+       -I$(DEV)/Include -IDrivers/CMSIS/Include -IDrivers/CMSIS/RTOS2/Include \
+       -I$(RTOS)/include -I$(RTOS)/portable/GCC/ARM_CM7/r0p1 \
+       -I$(RTOS)/CMSIS_RTOS_V2 -I../common
 
 CFLAGS = $(CPU) $(DEFS) $(INCS) -std=gnu11 -O2 -g3 \
          -ffunction-sections -fdata-sections -fno-common
@@ -70,23 +87,24 @@ LDFLAGS = $(CPU) -T$(LDSCRIPT) --specs=nano.specs \
 
 APP_OBJS = $(addprefix $(BUILD)/,$(notdir $(APP_SRCS:.c=.o)))
 HAL_OBJS = $(addprefix $(BUILD)/,$(notdir $(HAL_SRCS:.c=.o)))
+RTOS_OBJS = $(addprefix $(BUILD)/,$(notdir $(RTOS_SRCS:.c=.o)))
 ASM_OBJ  = $(BUILD)/startup_stm32f767xx.o
 
-vpath %.c $(sort $(dir $(APP_SRCS) $(HAL_SRCS)))
+vpath %.c $(sort $(dir $(APP_SRCS) $(HAL_SRCS) $(RTOS_SRCS)))
 
 all: $(BUILD)/$(TARGET).bin $(BUILD)/$(TARGET).hex
 
 $(BUILD)/%.o: %.c | $(BUILD)
 	@case "$<" in \
-	  Drivers/*) $(CC) $(CFLAGS_HAL) -c $< -o $@ ;; \
+	  Drivers/*|Middlewares/*) $(CC) $(CFLAGS_HAL) -c $< -o $@ ;; \
 	  *) $(CC) $(CFLAGS_APP) -c $< -o $@ ;; \
 	esac
 
 $(ASM_OBJ): $(ASM_SRC) | $(BUILD)
 	$(CC) -mcpu=cortex-m7 -mthumb -x assembler-with-cpp -c $< -o $@
 
-$(BUILD)/$(TARGET).elf: $(APP_OBJS) $(HAL_OBJS) $(ASM_OBJ)
-	$(CC) $(APP_OBJS) $(HAL_OBJS) $(ASM_OBJ) $(LDFLAGS) -o $@
+$(BUILD)/$(TARGET).elf: $(APP_OBJS) $(HAL_OBJS) $(RTOS_OBJS) $(ASM_OBJ)
+	$(CC) $(APP_OBJS) $(HAL_OBJS) $(RTOS_OBJS) $(ASM_OBJ) $(LDFLAGS) -o $@
 	$(SIZE) $@
 
 $(BUILD)/%.bin: $(BUILD)/%.elf

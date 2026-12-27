@@ -3,6 +3,7 @@
 #define MOTOR_HW_H
 
 #include "panel_motor.h"
+#include "stm32f7xx_hal.h"
 
 void motor_hw_init(void);
 void motor_hw_apply(const panel_motor_t *motor);
@@ -16,5 +17,6 @@ uint8_t motor_hw_alarm_high(void);
 int32_t motor_hw_pulse_pos(void);
 uint32_t motor_hw_step_pulses(void);
 uint8_t motor_hw_step_done(void);
+void motor_hw_tim_period_elapsed(TIM_HandleTypeDef *htim);
 
 #endif /* MOTOR_HW_H */

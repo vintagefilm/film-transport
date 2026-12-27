@@ -87,6 +87,13 @@ void panel_link_send(const uint8_t *data, uint16_t len)
   (void)HAL_UART_Transmit_IT(&huart4, tx_buf, len);
 }
 
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
+{
+  if (huart->Instance == USART3) {
+    console_tx_cplt();
+  }
+}
+
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
   if (huart->Instance == USART3) {

@@ -203,7 +203,7 @@ uint8_t motor_hw_step_done(void)
   return hw_step_done;
 }
 
-void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+void motor_hw_tim_period_elapsed(TIM_HandleTypeDef *htim)
 {
   if (htim->Instance != TIM1 || !pwm_on) {
     return;

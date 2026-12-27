@@ -4,9 +4,11 @@ NUCLEO-F767ZI (`MB1137`, `STM32F767ZIT6`) firmware for one StepperOnline
 `iSV57T-180S` integrated servo. The panel tells it what to do over a
 3.3 V UART; this board steps the drive and sends telemetry back. The
 firmware is STM32 HAL, in the shape STM32CubeIDE 1.18 expects (`.ioc`,
-`.project`, `.cproject`, `Core/`, vendored HAL and CMSIS). Peripheral
-setup is `HAL_UART_*`, `HAL_TIM_PWM_*`, `HAL_TIM_Encoder_*`, `HAL_GPIO_*`
-and `HAL_GetTick()`. It is not bare-metal register code.
+`.project`, `.cproject`, `Core/`, vendored HAL, CMSIS, and the CubeMX
+FreeRTOS middleware). Peripheral setup is `HAL_UART_*`, `HAL_TIM_PWM_*`,
+`HAL_TIM_Encoder_*`, `HAL_GPIO_*` and `HAL_GetTick()`. It is not
+bare-metal register code. FreeRTOS is the CubeMX CMSIS-RTOS V2 port.
+`TIM6` is the HAL time base so SysTick can belong to the kernel.
 
 `motion/` has no STM32 types. It includes `../../common/link_protocol.h`
 directly (the same header the panel builds) and is what
@@ -231,10 +233,34 @@ The firmware does not read the switches.
 | `Core/Src/can_bench.c` | HAL CAN1 start, filter, TX/RX. Boot never transmits. |
 | `motion/cubemars_mit.c` | CubeMars MIT pack/unpack. Host-tested. No HAL. |
 | `motion/can_cli_parse.c` | CAN CLI ID and hex-byte parsing. Host-tested. No HAL. |
-| `Core/Src/main.c` | Clock (HSE bypass, 216 MHz, overdrive), 1 ms loop. |
-| `Core/Src/app_loop.c` | Shared 1 ms transport service for the main loop and console waits. |
+| `Core/Src/main.c` | Clock (HSE bypass, 216 MHz, overdrive), then starts FreeRTOS. |
+| `Core/Src/app_freertos.c` | Motion, console, and the reserved tension / camera tasks. |
+| `Core/Src/freertos.c` | Stack-overflow hook: cut STEP/DIR, then wait for the IWDG. |
+| `Core/Src/stm32f7xx_hal_timebase_tim.c` | TIM6 1 ms HAL tick. |
 | `Core/Src/stm32f7xx_hal_msp.c` | USART3, UART4, CAN1, TIM3, TIM4 and TIM8 clocks and pins. |
+| `Middlewares/Third_Party/FreeRTOS/` | CubeMX FreeRTOS V10.2.1, CMSIS-RTOS V2, heap 4, GCC Cortex-M7 r0p1. |
 | `test/` | Host build of `motion/` (`make test`). |
+
+## FreeRTOS tasks
+
+| Task | Priority | Period | Role |
+|---|---|---|---|
+| MotionTask | realtime (48) | 1 ms | Panel drain, encoder unwrap, `panel_motor_tick`, TIM1 apply, telemetry, IWDG refresh. |
+| CameraTriggerTask | high (40) | 1 ms | Reserved. Does not trigger a camera. |
+| TensionTask | above normal (32) | 5 ms | Reserved. Closed-loop tension is not implemented. The simulated 1 s taut delay stays in `panel_motor_tick`. |
+| ConsoleTask | normal (24) | 1 ms | USART3 commands, CAN drain, 4 Hz `LINK` line. USART3 TX is interrupt-driven, so a long `enc` or `help` reply does not delay MotionTask. |
+| defaultTask | low (8) | 100 ms | CubeMX idle task. |
+
+TIM1 still makes the step pulses. TIM3, TIM4 and TIM8 still count the
+encoders. Only ENC1, the Gate Counter Encoder, is still fitted. ENC2 and
+ENC3 support stays in the firmware so the existing `enc` lines keep the
+same names and fields.
+
+Regenerating from `motor-767.ioc` in STM32CubeMX 6.13 needs the FreeRTOS
+CMSIS-RTOS V2 middleware and TIM6 as the time base, both already stored
+in the `.ioc`. Keep the 216 MHz HSE clock, CAN1 timing, and the
+open-drain PUL/DIR setup in the `USER CODE` sections: a fresh CubeMX
+generate rewrites those init functions.
 
 Forward leaves the DIR opto off (pin released). Reverse sinks DIR.
 Swap `DIR_LEVEL_FWD` / `DIR_LEVEL_REV` in `Core/Src/motor_hw.c` if the
@@ -303,3 +329,34 @@ first, confirm the console says `WAIT` and `STOP` with LD2 off, then
 apply motor power. LD1 blinks slowly until the panel link is up, then
 quickly. LD3 on means the drive has reported a fault and the pulses
 are cut; press B1 only after the ALM pin has gone low.
+
+## Bench test after this FreeRTOS build
+
+Do not flash until Jo says so. Motor 24 V stays off for the first checks.
+
+1. Build `make -C motor-767` and flash only when asked.
+2. Open COM3 at 115200 8N1. Confirm the boot line, `WAIT STOP`, and the
+   4 Hz `LINK`/`WAIT` line.
+3. Type `help`, `enc`, and `enc 1`. ENC1 is the Gate Counter Encoder.
+   `enc 2` and `enc 3` still print; those encoders are no longer fitted.
+4. While the shaft is stopped, type `enc` and confirm the 4 Hz line
+   keeps coming. The reply must not freeze LD1.
+5. With 24 V still off, send panel STOP / PLAY frames or use the panel.
+   PLAY must not start pulses until tension is taut and the lamp is off.
+6. With 24 V on and the film clear, PLAY at 6 fps and 24 fps, then STOP.
+   Confirm direction, ramp, and LD2.
+7. Trip ALM or raise `PF14`. LD3 must light and TIM1 must stop on that
+   tick. B1 clears the latch only after `PF14` is low.
+8. Unplug the panel UART. The shaft must ramp-stop within 1 s and stay
+   stopped after the link returns until STOP, then a new PLAY.
+
+## Rollback
+
+1. Keep the last known-good image: PR #14 commit `024ca260`, or the
+   23 Dec flash `3cdedfee` if that is the image still on the board.
+2. Flash that `.bin` / `.elf` with STM32CubeProgrammer or the ST-LINK
+   drag-and-drop, 24 V off.
+3. Confirm `WAIT STOP` on COM3 and that PLAY still needs tension and
+   lamp-off.
+4. This FreeRTOS branch does not change `common/link_protocol.h` or any
+   pin in `PINOUT.md`.

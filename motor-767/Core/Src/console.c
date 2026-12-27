@@ -1,7 +1,7 @@
 #include "console.h"
-#include "app_loop.h"
 #include "can_bench.h"
 #include "can_cli_parse.h"
+#include "cmsis_os.h"
 #include "cubemars_mit.h"
 #include "encoder_quad.h"
 #include "main.h"
@@ -32,43 +32,55 @@ static uint8_t stream_drop;
 static uint32_t stream_last_ms;
 static uint8_t tx_buf[256];
 
-static void console_service(void)
+static volatile uint8_t tx_busy;
+static uint8_t tx_chunk[48];
+
+void console_tx_cplt(void)
 {
-  app_loop_service();
-  motor_hw_watchdog_refresh();
-  panel_link_poll();
-  encoder_quad_poll();
+  tx_busy = 0u;
+}
+
+static void console_wait_tx(void)
+{
+  uint32_t start = HAL_GetTick();
+
+  while (tx_busy || huart3.gState != HAL_UART_STATE_READY) {
+    if (osKernelGetState() == osKernelRunning) {
+      (void)osDelay(1);
+    }
+    if ((uint32_t)(HAL_GetTick() - start) > 50u) {
+      return;
+    }
+  }
 }
 
 static void console_write(const char *text, uint16_t len)
 {
-  uint32_t start;
   uint16_t off = 0u;
 
   if (text == 0 || len == 0u) {
     return;
   }
 
-  /* The 4 Hz motor log uses Transmit_IT on the same UART. Wait until
-   * that transfer finishes so the two printers do not collide. */
-  start = HAL_GetTick();
-  while (huart3.gState != HAL_UART_STATE_READY) {
-    console_service();
-    if ((uint32_t)(HAL_GetTick() - start) > 20u) {
-      return;
-    }
-  }
-
-  /* 115200 8N1 is about 11.5 bytes/ms. Send in short chunks so help
-   * and CAN dumps cannot starve the 100 ms IWDG. */
+  /* USART3 TX is interrupt-driven. MotionTask keeps running while this
+   * task waits for each chunk. 115200 8N1 is about 11.5 bytes/ms. */
   while (off < len) {
     uint16_t chunk = (uint16_t)(len - off);
-    if (chunk > 48u) {
-      chunk = 48u;
+    uint16_t i;
+
+    if (chunk > (uint16_t)sizeof tx_chunk) {
+      chunk = (uint16_t)sizeof tx_chunk;
     }
-    console_service();
-    (void)HAL_UART_Transmit(&huart3, (uint8_t *)(text + off), chunk,
-                            ((uint32_t)chunk / 8U) + 50U);
+    console_wait_tx();
+    for (i = 0u; i < chunk; i++) {
+      tx_chunk[i] = (uint8_t)text[off + i];
+    }
+    tx_busy = 1u;
+    if (HAL_UART_Transmit_IT(&huart3, tx_chunk, chunk) != HAL_OK) {
+      tx_busy = 0u;
+      return;
+    }
+    console_wait_tx();
     off = (uint16_t)(off + chunk);
   }
 }
@@ -502,7 +514,9 @@ static void console_can_pulse(char *args)
 
   start = HAL_GetTick();
   while ((uint32_t)(HAL_GetTick() - start) < ms) {
-    console_service();
+    if (osKernelGetState() == osKernelRunning) {
+      (void)osDelay(1);
+    }
     can_bench_drain();
   }
 
@@ -536,7 +550,9 @@ static void console_can_pulse(char *args)
 
   start = HAL_GetTick();
   while ((uint32_t)(HAL_GetTick() - start) < CAN_PULSE_SETTLE_MS) {
-    console_service();
+    if (osKernelGetState() == osKernelRunning) {
+      (void)osDelay(1);
+    }
     can_bench_drain();
   }
   encoder_quad_poll();
