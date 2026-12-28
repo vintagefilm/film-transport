@@ -4,9 +4,11 @@ NUCLEO-F767ZI (`MB1137`, `STM32F767ZIT6`) firmware for one StepperOnline
 `iSV57T-180S` integrated servo. The panel tells it what to do over a
 3.3 V UART; this board steps the drive and sends telemetry back. The
 firmware is STM32 HAL, in the shape STM32CubeIDE 1.18 expects (`.ioc`,
-`.project`, `.cproject`, `Core/`, vendored HAL and CMSIS). Peripheral
-setup is `HAL_UART_*`, `HAL_TIM_PWM_*`, `HAL_TIM_Encoder_*`, `HAL_GPIO_*`
-and `HAL_GetTick()`. It is not bare-metal register code.
+`.project`, `.cproject`, `Core/`, vendored HAL, CMSIS, and the CubeMX
+FreeRTOS middleware). Peripheral setup is `HAL_UART_*`, `HAL_TIM_PWM_*`,
+`HAL_TIM_Encoder_*`, `HAL_GPIO_*` and `HAL_GetTick()`. It is not
+bare-metal register code. FreeRTOS is the CubeMX CMSIS-RTOS V2 port.
+`TIM6` is the HAL time base so SysTick can belong to the kernel.
 
 `motion/` has no STM32 types. It includes `../../common/link_protocol.h`
 directly (the same header the panel builds) and is what
@@ -54,19 +56,22 @@ enable pin. It boots with the motor stopped (TIM1 off, `PE9` and
 | PUL- | PE9 `TIM1_CH1` | CN10 pin 4 | J1-13 | PUL- | AF open-drain, no pull |
 | DIR- | PF13 | CN10 pin 2 | J1-15 | DIR- | output open-drain, no pull |
 | ALM | PF14 | CN10 pin 8 | J1-18 | see below | input, pull-up |
-| +5 V | — | — | — | PUL+ and DIR+ tied to the drive +5 V | common anode |
-| GND | GND | CN10 pin 5 (inner row) | — | signal ground | |
+| +5 V | — | — | — | PUL+ and DIR+ on External +5V WAGO, not `CN8-9` | common anode |
+| GND | GND | F767 Motherboard `J12-2` | — | Star GND WAGO. Chart does not give a Zio number for `J12-2` | |
 
-Join the Nucleo ground to the drive signal ground. The open-drain pins
-only sink; the drive's +5 V pulls the opto LED. Do not enable the
+Join Star GND WAGO to the drive and the Nucleo. The open-drain pins
+only sink; External +5V WAGO pulls the opto LED. Do not enable the
 internal pull-ups on PUL or DIR, and do not switch those pins to
 push-pull.
 
-Signal ground is **CN10 pin 5**, the inner-row GND, not CN10 pin 9.
+SBL-WIR-012 v2.0 replaces the old `CN10-5` / `CN7-8` ground tie with
+Star GND WAGO to F767 Motherboard `J12-2`. `CN10-5` remains the
+inner-row GND on UM1974 Table 19. `CN10-9` is `PC2`, not ground.
 
 On the bench the ALM pair at the motor plug is swapped from the first
-drawing: **plug pin 6 goes to CN10 pin 8** (`PF14`) and **plug pin 5
-goes to CN10 pin 5** (GND). With that wiring the pin is low while the
+drawing: **plug pin 6 goes to CN10 pin 8** (`PF14`, chart `W022`) and
+**plug pin 5 (`ALM+`) goes to Star GND WAGO** (chart `W023`; this was
+`CN10-5`). With that wiring the pin is low while the
 drive is healthy and high when it latches a fault (open collector,
 internal pull-up). The firmware treats **high as fault**.
 
@@ -87,8 +92,12 @@ panel Nucleo, TX and RX crossed:
 
 Three `CALT GHS38-06G2500BML5` encoders, 2500 PPR, 10,000 counts/rev
 in 4× quadrature (`TIM_ENCODERMODE_TI12`, filter 4). `JP6` stays ON.
-Do not use `PA6`/`PA7`. Three encoders need the external 5 V rail;
-USB cannot supply all three.
+Do not use `PA6`/`PA7`. Gate Counter Encoder `+5V` and `PUL+`/`DIR+`
+come from External +5V WAGO, fed by the 5 V PSU `JCPOWER JC-25-5`.
+The Encoder Adapter Board pull-ups go to 5 V; their exact feed point
+is not recorded (`W044`). Never join external +5 V to `CN8-9`.
+Nucleo USB on before the external 5 V; external 5 V off before
+unplugging USB. Encoder `0V` is on Star GND WAGO.
 
 | Encoder | A | B | Z |
 |---|---|---|---|
@@ -96,8 +105,13 @@ USB cannot supply all three.
 | ENC2 Dancer 1, `TIM4` | PD12 `TIM4_CH1` AF2, CN10-21 | PD13 `TIM4_CH2` AF2, CN10-19 | PD11 `EXTI11`, CN10-23 |
 | ENC3 Dancer 2, `TIM8` | PC6 `TIM8_CH1` AF3, CN7-1 | PC7 `TIM8_CH2` AF3, CN7-11 | PB15 `EXTI15`, CN7-3 |
 
-`A-` / `B-` / `Z-` stay heat-shrunk. The BML5 outputs are push-pull
-5 V; these pins are 5 V tolerant. Z inputs are rising-edge, no pull.
+`A-` / `B-` / `Z-` stay heat-shrunk. CALT code `L5` in
+`GHS38-06G2500BML5` is a 5 V line driver. Why one revolution counted
+3,300 without the 10 kΩ pull-ups is not confirmed. These pins are 5 V
+tolerant. ENC1 Z is rising-edge with no internal pull; the Encoder
+Adapter Board has the 10 kΩ pull-ups to 5 V; the pull-up feed point is not recorded. ENC2 and ENC3
+are removed, and firmware holds `PD12`, `PD13`, `PD11`, `PC6`, `PC7`
+and `PB15` with internal pulldowns so those inputs do not float.
 `PD11`, `PD14` and `PB15` share `EXTI15_10`.
 
 On-board only:
@@ -231,10 +245,34 @@ The firmware does not read the switches.
 | `Core/Src/can_bench.c` | HAL CAN1 start, filter, TX/RX. Boot never transmits. |
 | `motion/cubemars_mit.c` | CubeMars MIT pack/unpack. Host-tested. No HAL. |
 | `motion/can_cli_parse.c` | CAN CLI ID and hex-byte parsing. Host-tested. No HAL. |
-| `Core/Src/main.c` | Clock (HSE bypass, 216 MHz, overdrive), 1 ms loop. |
-| `Core/Src/app_loop.c` | Shared 1 ms transport service for the main loop and console waits. |
+| `Core/Src/main.c` | Clock (HSE bypass, 216 MHz, overdrive), then starts FreeRTOS. |
+| `Core/Src/app_freertos.c` | Motion, console, and the reserved tension / camera tasks. |
+| `Core/Src/freertos.c` | Stack-overflow hook: cut STEP/DIR, then wait for the IWDG. |
+| `Core/Src/stm32f7xx_hal_timebase_tim.c` | TIM6 1 ms HAL tick. |
 | `Core/Src/stm32f7xx_hal_msp.c` | USART3, UART4, CAN1, TIM3, TIM4 and TIM8 clocks and pins. |
+| `Middlewares/Third_Party/FreeRTOS/` | CubeMX FreeRTOS V10.2.1, CMSIS-RTOS V2, heap 4, GCC Cortex-M7 r0p1. |
 | `test/` | Host build of `motion/` (`make test`). |
+
+## FreeRTOS tasks
+
+| Task | Priority | Period | Role |
+|---|---|---|---|
+| MotionTask | realtime (48) | 1 ms | Panel drain, encoder unwrap, `panel_motor_tick`, TIM1 apply, telemetry, IWDG refresh. |
+| CameraTriggerTask | high (40) | 1 ms | Reserved. Does not trigger a camera. |
+| TensionTask | above normal (32) | 5 ms | Reserved. Closed-loop tension is not implemented. The simulated 1 s taut delay stays in `panel_motor_tick`. |
+| ConsoleTask | normal (24) | 1 ms | USART3 commands, CAN drain, 4 Hz `LINK` line. USART3 TX is interrupt-driven, so a long `enc` or `help` reply does not delay MotionTask. |
+| defaultTask | low (8) | 100 ms | CubeMX idle task. |
+
+TIM1 still makes the step pulses. TIM3, TIM4 and TIM8 still count the
+encoders. Only ENC1, the Gate Counter Encoder, is still fitted. ENC2 and
+ENC3 support stays in the firmware so the existing `enc` lines keep the
+same names and fields.
+
+Regenerating from `motor-767.ioc` in STM32CubeMX 6.13 needs the FreeRTOS
+CMSIS-RTOS V2 middleware and TIM6 as the time base, both already stored
+in the `.ioc`. Keep the 216 MHz HSE clock, CAN1 timing, and the
+open-drain PUL/DIR setup in the `USER CODE` sections: a fresh CubeMX
+generate rewrites those init functions.
 
 Forward leaves the DIR opto off (pin released). Reverse sinks DIR.
 Swap `DIR_LEVEL_FWD` / `DIR_LEVEL_REV` in `Core/Src/motor_hw.c` if the
@@ -267,7 +305,7 @@ USART3, 115200 8N1. These commands do not go out on UART4.
 | `can enable [id]` | Enter Motor Mode, default `0x01` |
 | `can disable [id]` | Exit Motor Mode, default `0x01` |
 | `can zero [id]` | Zero Position, default `0x01` |
-| `can pulse [id] <nm> <ms>` | Stage 4 pulse. Rejects `|nm| > 0.15` or `ms` outside `1..200`. Always sends zero torque after |
+| `can pulse [id] <nm> <ms>` | Stage 4 pulse. Rejects `|nm| > 0.15` or `ms` outside `1..200`. Always sends zero torque after, retries that frame, then Exit Motor Mode if needed. Prints the GL60 II MIT position before and after. ENC3 is no longer fitted, so this command does not use `enc 3`. |
 | `can raw <id> <b0> .. <b7>` | one raw 8-byte standard frame. Data bytes are hex, with or without `0x`. Not torque-capped; `can pulse` is the 0.15 N·m limit |
 
 `pos` is the unwrapped signed 32-bit count. `raw_cnt` is the 16-bit
@@ -303,3 +341,34 @@ first, confirm the console says `WAIT` and `STOP` with LD2 off, then
 apply motor power. LD1 blinks slowly until the panel link is up, then
 quickly. LD3 on means the drive has reported a fault and the pulses
 are cut; press B1 only after the ALM pin has gone low.
+
+## Bench test after this FreeRTOS build
+
+Do not flash until Jo says so. Motor 24 V stays off for the first checks.
+
+1. Build `make -C motor-767` and flash only when asked.
+2. Open COM3 at 115200 8N1. Confirm the boot line, `WAIT STOP`, and the
+   4 Hz `LINK`/`WAIT` line.
+3. Type `help`, `enc`, and `enc 1`. ENC1 is the Gate Counter Encoder.
+   `enc 2` and `enc 3` still print; those encoders are no longer fitted.
+4. While the shaft is stopped, type `enc` and confirm the 4 Hz line
+   keeps coming. The reply must not freeze LD1.
+5. With 24 V still off, send panel STOP / PLAY frames or use the panel.
+   PLAY must not start pulses until tension is taut and the lamp is off.
+6. With 24 V on and the film clear, PLAY at 6 fps and 24 fps, then STOP.
+   Confirm direction, ramp, and LD2.
+7. Trip ALM or raise `PF14`. LD3 must light and TIM1 must stop on that
+   tick. B1 clears the latch only after `PF14` is low.
+8. Unplug the panel UART. The shaft must ramp-stop within 1 s and stay
+   stopped after the link returns until STOP, then a new PLAY.
+
+## Rollback
+
+1. Keep the last known-good image: PR #14 commit `024ca260`, or the
+   23 Dec flash `3cdedfee` if that is the image still on the board.
+2. Flash that `.bin` / `.elf` with STM32CubeProgrammer or the ST-LINK
+   drag-and-drop, 24 V off.
+3. Confirm `WAIT STOP` on COM3 and that PLAY still needs tension and
+   lamp-off.
+4. This FreeRTOS branch does not change `common/link_protocol.h` or any
+   pin in `PINOUT.md`.

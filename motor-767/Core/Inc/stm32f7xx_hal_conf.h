@@ -147,6 +147,8 @@
 #define  VDD_VALUE                    3300U /*!< Value of VDD in mv */
 #define  TICK_INT_PRIORITY            0x0FU /*!< tick interrupt priority */
 #define  USE_RTOS                     0U
+/* FreeRTOS owns SysTick. HAL_GetTick() comes from TIM6
+ * (stm32f7xx_hal_timebase_tim.c). */
 #define  PREFETCH_ENABLE              1U /* To enable prefetch */
 #define  ART_ACCELERATOR_ENABLE       1U /* To enable ART Accelerator */
 

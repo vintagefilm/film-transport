@@ -1,5 +1,5 @@
 #include "can_bench.h"
-#include "app_loop.h"
+#include "cmsis_os.h"
 #include "cubemars_mit.h"
 #include "encoder_quad.h"
 #include "main.h"
@@ -22,10 +22,11 @@ static uint8_t last_rx_valid;
 
 static void can_bench_service(void)
 {
-  app_loop_service();
-  motor_hw_watchdog_refresh();
-  panel_link_poll();
-  encoder_quad_poll();
+  /* MotionTask owns the 1 ms tick, panel drain, and encoder unwrap.
+   * Yield so a CAN wait cannot stall STEP/DIR. */
+  if (osKernelGetState() == osKernelRunning) {
+    (void)osDelay(1);
+  }
 }
 
 static uint8_t can_bench_txok(uint32_t mailbox)

@@ -61,5 +61,10 @@
 			<type>2</type>
 			<locationURI>PARENT-1-PROJECT_LOC/Drivers/CMSIS</locationURI>
 		</link>
+		<link>
+			<name>Middlewares/Third_Party/FreeRTOS</name>
+			<type>2</type>
+			<locationURI>PARENT-1-PROJECT_LOC/Middlewares/Third_Party/FreeRTOS</locationURI>
+		</link>
 	</linkedResources>
 </projectDescription>

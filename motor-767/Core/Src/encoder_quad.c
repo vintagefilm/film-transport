@@ -132,12 +132,14 @@ void encoder_quad_poll(void)
   for (i = 0; i < ENCODER_QUAD_COUNT; i++) {
     encoder_unwrap_locked(&encoders[i]);
   }
-  encoder_unlock(primask);
 
+  /* rpm uses pos, rpm_pos and rpm_ms. Keep that update inside the same
+   * lock: MotionTask and ConsoleTask both poll. */
   now_ms = HAL_GetTick();
   for (i = 0; i < ENCODER_QUAD_COUNT; i++) {
     encoder_update_rpm(&encoders[i], now_ms);
   }
+  encoder_unlock(primask);
 }
 
 void encoder_quad_zero(uint8_t index)

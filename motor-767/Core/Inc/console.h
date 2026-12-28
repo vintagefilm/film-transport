@@ -10,6 +10,7 @@ void console_puts(const char *text);
 void console_poll(void);
 void console_rx_isr(void);
 void console_rx_rearm(void);
+void console_tx_cplt(void);
 uint8_t console_streaming(void);
 
 #endif /* CONSOLE_H */

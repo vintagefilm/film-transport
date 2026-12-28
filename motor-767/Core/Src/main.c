@@ -18,8 +18,9 @@
 /* USER CODE END Header */
 
 #include "main.h"
+#include "cmsis_os.h"
 
-#include "app_loop.h"
+#include "app_freertos.h"
 #include "can_bench.h"
 #include "console.h"
 #include "encoder_quad.h"
@@ -47,10 +48,44 @@ static void MX_USART3_UART_Init(void);
 static void MX_UART4_Init(void);
 static void MX_CAN1_Init(void);
 
+/* Definitions for MotionTask */
+osThreadId_t MotionTaskHandle;
+const osThreadAttr_t MotionTask_attributes = {
+  .name = "MotionTask",
+  .stack_size = 512 * 4,
+  .priority = (osPriority_t) osPriorityRealtime,
+};
+/* Definitions for CameraTriggerTask */
+osThreadId_t CameraTriggerTaskHandle;
+const osThreadAttr_t CameraTriggerTask_attributes = {
+  .name = "CameraTriggerTask",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityHigh,
+};
+/* Definitions for TensionTask */
+osThreadId_t TensionTaskHandle;
+const osThreadAttr_t TensionTask_attributes = {
+  .name = "TensionTask",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityAboveNormal,
+};
+/* Definitions for ConsoleTask */
+osThreadId_t ConsoleTaskHandle;
+const osThreadAttr_t ConsoleTask_attributes = {
+  .name = "ConsoleTask",
+  .stack_size = 1024 * 4,
+  .priority = (osPriority_t) osPriorityNormal,
+};
+/* Definitions for defaultTask */
+osThreadId_t defaultTaskHandle;
+const osThreadAttr_t defaultTask_attributes = {
+  .name = "defaultTask",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityLow,
+};
+
 int main(void)
 {
-  panel_motor_t motor;
-
   SCB_EnableICache();
   SCB_EnableDCache();
 
@@ -72,40 +107,21 @@ int main(void)
   __HAL_DBGMCU_FREEZE_IWDG();
 
   /* USER CODE BEGIN 2 */
-  panel_motor_init(&motor);
-  /* Boots stopped: TIM1 is not started, PE9 and PF13 are Hi-Z. */
-  motor_hw_init();
-  encoder_quad_init();
-  console_init();
-  can_bench_init();
-  if (!can_bench_ready()) {
-    console_puts("CAN1 not ready\r\n");
-  }
-  motor_hw_watchdog_init();
-  panel_link_start();
-  app_loop_bind(&motor);
+  app_freertos_init();
   /* USER CODE END 2 */
 
+  osKernelInitialize();
+
+  MotionTaskHandle = osThreadNew(StartMotionTask, NULL, &MotionTask_attributes);
+  CameraTriggerTaskHandle = osThreadNew(StartCameraTriggerTask, NULL,
+                                        &CameraTriggerTask_attributes);
+  TensionTaskHandle = osThreadNew(StartTensionTask, NULL, &TensionTask_attributes);
+  ConsoleTaskHandle = osThreadNew(StartConsoleTask, NULL, &ConsoleTask_attributes);
+  defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
+
+  osKernelStart();
+
   while (1) {
-    /* USER CODE BEGIN 3 */
-    uint32_t now = HAL_GetTick();
-    uint8_t telem[16];
-    uint8_t telem_n;
-
-    app_loop_service();
-    console_poll();
-    app_loop_service();
-    motor_hw_log(&motor, now, panel_link_drops(), panel_link_errors());
-    motor_hw_heartbeat(now, motor.link_alive);
-
-    if (motor.telem_due) {
-      motor.telem_due = 0u;
-      telem_n = panel_motor_encode_telemetry(&motor, telem, (uint8_t)sizeof telem);
-      if (telem_n > 0u) {
-        panel_link_send(telem, telem_n);
-      }
-    }
-    /* USER CODE END 3 */
   }
 }
 
@@ -400,8 +416,13 @@ static void MX_GPIO_Init(void)
   gpio.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOB, &gpio);
 
-  /* Encoder Z pins: rising edge, no pull. BML5 outputs are push-pull
-   * 5 V and these pins are FT. PD11, PD14 and PB15 share EXTI15_10. */
+  /* ENC1 Z: rising edge, no internal pull. The Gate Counter Encoder is
+   * CALT GHS38-06G2500BML5. CALT code L5 is a 5 V line driver, and the
+   * A-/B-/Z- leads stay heat-shrunk. Joanne's Dec 27 adapter board adds
+   * a 10 kOhm pull-up on Z. Why the pull-up was required is not
+   * confirmed. These pins are FT. PD14 shares EXTI15_10.
+   * ENC2 Z (PD11) and ENC3 Z (PB15) are unwired: pulldown holds them
+   * low so a floating input cannot raise a false index interrupt. */
   gpio.Pin = ENC1_Z_Pin;
   gpio.Mode = GPIO_MODE_IT_RISING;
   gpio.Pull = GPIO_NOPULL;
@@ -409,12 +430,12 @@ static void MX_GPIO_Init(void)
 
   gpio.Pin = ENC2_Z_Pin;
   gpio.Mode = GPIO_MODE_IT_RISING;
-  gpio.Pull = GPIO_NOPULL;
+  gpio.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(ENC2_Z_GPIO_Port, &gpio);
 
   gpio.Pin = ENC3_Z_Pin;
   gpio.Mode = GPIO_MODE_IT_RISING;
-  gpio.Pull = GPIO_NOPULL;
+  gpio.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(ENC3_Z_GPIO_Port, &gpio);
 
   /* Lower priority than TIM1 step (6), UART4 (6) and USART3 (7).
