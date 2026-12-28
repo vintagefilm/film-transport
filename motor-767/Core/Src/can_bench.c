@@ -1,4 +1,5 @@
 #include "can_bench.h"
+#include "app_loop.h"
 #include "cubemars_mit.h"
 #include "encoder_quad.h"
 #include "main.h"
@@ -21,9 +22,21 @@ static uint8_t last_rx_valid;
 
 static void can_bench_service(void)
 {
+  app_loop_service();
   motor_hw_watchdog_refresh();
   panel_link_poll();
   encoder_quad_poll();
+}
+
+static uint8_t can_bench_txok(uint32_t mailbox)
+{
+  if (mailbox == CAN_TX_MAILBOX0) {
+    return (__HAL_CAN_GET_FLAG(&hcan1, CAN_FLAG_TXOK0) != 0U) ? 1u : 0u;
+  }
+  if (mailbox == CAN_TX_MAILBOX1) {
+    return (__HAL_CAN_GET_FLAG(&hcan1, CAN_FLAG_TXOK1) != 0U) ? 1u : 0u;
+  }
+  return (__HAL_CAN_GET_FLAG(&hcan1, CAN_FLAG_TXOK2) != 0U) ? 1u : 0u;
 }
 
 static void can_bench_note_rx(const CAN_RxHeaderTypeDef *hdr, const uint8_t data[8])
@@ -81,11 +94,13 @@ void can_bench_init(void)
   filter.FilterActivation = ENABLE;
   filter.SlaveStartFilterBank = 14;
   if (HAL_CAN_ConfigFilter(&hcan1, &filter) != HAL_OK) {
-    Error_Handler();
+    return;
   }
 
+  /* HAL_CAN_Start waits for a recessive bus. A missing or unpowered
+   * transceiver must not halt the rest of the motor board. */
   if (HAL_CAN_Start(&hcan1) != HAL_OK) {
-    Error_Handler();
+    return;
   }
 
   can_ready = 1u;
@@ -166,7 +181,6 @@ int can_bench_send(uint32_t id, const uint8_t data[8])
   if (HAL_CAN_AddTxMessage(&hcan1, &hdr, data, &mailbox) != HAL_OK) {
     return -1;
   }
-  tx_count++;
 
   start = HAL_GetTick();
   while (HAL_CAN_IsTxMessagePending(&hcan1, mailbox) != 0u) {
@@ -177,6 +191,13 @@ int can_bench_send(uint32_t id, const uint8_t data[8])
       return -2;
     }
   }
+
+  /* Mailbox empty is not success. With AutoRetransmission off, a
+   * missing ACK also frees the mailbox. TXOK is the HAL success flag. */
+  if (!can_bench_txok(mailbox)) {
+    return -3;
+  }
+  tx_count++;
   return 0;
 }
 

@@ -19,6 +19,7 @@
 
 #include "main.h"
 
+#include "app_loop.h"
 #include "can_bench.h"
 #include "console.h"
 #include "encoder_quad.h"
@@ -49,7 +50,6 @@ static void MX_CAN1_Init(void);
 int main(void)
 {
   panel_motor_t motor;
-  uint32_t last_ms;
 
   SCB_EnableICache();
   SCB_EnableDCache();
@@ -76,45 +76,25 @@ int main(void)
   /* Boots stopped: TIM1 is not started, PE9 and PF13 are Hi-Z. */
   motor_hw_init();
   encoder_quad_init();
-  can_bench_init();
   console_init();
+  can_bench_init();
+  if (!can_bench_ready()) {
+    console_puts("CAN1 not ready\r\n");
+  }
   motor_hw_watchdog_init();
   panel_link_start();
-  last_ms = HAL_GetTick();
+  app_loop_bind(&motor);
   /* USER CODE END 2 */
 
   while (1) {
     /* USER CODE BEGIN 3 */
     uint32_t now = HAL_GetTick();
-    uint32_t steps = now - last_ms;
     uint8_t telem[16];
     uint8_t telem_n;
 
-    panel_link_poll();
-    panel_motor_hw_sync(&motor, motor_hw_pulse_pos(), motor_hw_step_pulses(),
-                        motor_hw_step_done());
-    panel_link_drain(&motor);
-    encoder_quad_poll();
-    motor_hw_watchdog_refresh();
+    app_loop_service();
     console_poll();
-    motor_hw_watchdog_refresh();
-
-    /* A log line is a few milliseconds. Catch up, but don't run away
-     * if the debugger halted the core. */
-    if (steps > 50u) {
-      last_ms = now - 50u;
-      steps = 50u;
-    }
-
-    while (steps > 0u) {
-      last_ms++;
-      steps--;
-      panel_motor_tick(&motor, motor_hw_button_down(), motor_hw_alarm_high());
-      motor_hw_apply(&motor);
-      panel_motor_hw_sync(&motor, motor_hw_pulse_pos(), motor_hw_step_pulses(),
-                          motor_hw_step_done());
-      encoder_quad_poll();
-    }
+    app_loop_service();
     motor_hw_log(&motor, now, panel_link_drops(), panel_link_errors());
     motor_hw_heartbeat(now, motor.link_alive);
 

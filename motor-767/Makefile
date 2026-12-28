@@ -12,6 +12,7 @@ HAL = Drivers/STM32F7xx_HAL_Driver
 DEV = Drivers/CMSIS/Device/ST/STM32F7xx
 
 APP_SRCS = Core/Src/main.c \
+           Core/Src/app_loop.c \
            Core/Src/motor_hw.c \
            Core/Src/panel_link.c \
            Core/Src/encoder_quad.c \

@@ -1,4 +1,5 @@
 #include "console.h"
+#include "app_loop.h"
 #include "can_bench.h"
 #include "can_cli_parse.h"
 #include "cubemars_mit.h"
@@ -33,6 +34,7 @@ static uint8_t tx_buf[256];
 
 static void console_service(void)
 {
+  app_loop_service();
   motor_hw_watchdog_refresh();
   panel_link_poll();
   encoder_quad_poll();
@@ -71,7 +73,7 @@ static void console_write(const char *text, uint16_t len)
   }
 }
 
-static void console_puts(const char *text)
+void console_puts(const char *text)
 {
   console_write(text, (uint16_t)strlen(text));
 }
@@ -98,7 +100,8 @@ static void console_help(void)
       "  can pulse [id] <nm> <ms>\r\n"
       "                       Stage 4 torque pulse, |nm|<=0.15, 1..200 ms\r\n"
       "  can raw <id> <b0> <b1> <b2> <b3> <b4> <b5> <b6> <b7>\r\n"
-      "                       send one 8-byte frame; bytes are hex\r\n"
+      "                       send one 8-byte frame; bytes are hex.\r\n"
+      "                       can raw is not torque-capped; can pulse is\r\n"
       "While streaming, any key stops the live print.\r\n"
       "ENC1 (gate) is the Gate Counter Encoder. ENC2 (dancer1) and\r\n"
       "ENC3 (dancer2) are the dancer encoders. One shaft turn is\r\n"
@@ -503,9 +506,32 @@ static void console_can_pulse(char *args)
     can_bench_drain();
   }
 
-  /* Always drop torque, even if the pulse frame failed. */
-  if (can_bench_send(id, zero) != 0) {
-    console_puts("tx zero-torque fail\r\n");
+  /* Always drop torque, even if the pulse frame failed. Retry the
+   * zero frame, then Exit Motor Mode, before warning the operator. */
+  {
+    uint8_t attempt;
+    uint8_t stopped = 0u;
+    uint8_t exit_mode[8];
+
+    for (attempt = 0u; attempt < 5u; attempt++) {
+      if (can_bench_send(id, zero) == 0) {
+        stopped = 1u;
+        break;
+      }
+    }
+    if (!stopped) {
+      cubemars_mit_pack_special(CUBEMARS_MIT_EXIT, exit_mode);
+      for (attempt = 0u; attempt < 3u; attempt++) {
+        if (can_bench_send(id, exit_mode) == 0) {
+          console_puts("tx zero-torque fail; sent Exit Motor Mode\r\n");
+          stopped = 1u;
+          break;
+        }
+      }
+    }
+    if (!stopped) {
+      console_puts("MOTOR MAY STILL BE ENERGISED, cut power\r\n");
+    }
   }
 
   start = HAL_GetTick();
