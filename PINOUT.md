@@ -46,7 +46,7 @@ Connector numbers below were checked against the firmware in this repo and, for 
 
 ### Power and splitters (live bench)
 
-SBL-WIR-012 v2.0 is the current wiring chart. Joanne confirmed on Dec 28, 2026 that `PUL+` and `DIR+` are connected to 5 V from the WAGO connectors.
+SBL-WIR-012 v2.0 is the current wiring chart. Joanne confirmed on Dec 27, 2026 that `PUL+` and `DIR+` are connected to 5 V from the WAGO connectors.
 
 **LIVE 5 V path.** The 5 V PSU is `JCPOWER JC-25-5`. Its `+V` feeds **External +5V WAGO** (`W004`, 18 AWG). That WAGO feeds:
 
@@ -91,8 +91,8 @@ Zio pin checked against UM1974 Rev 11 Table 19 and `motor-767/` (`motor-767.ioc`
 
 | Zio Pin | MCU Pin | Peripheral / Mode | Connected To | Wire / Notes | Status |
 |---|---|---|---|---|---|
-| `CN10-4` | `PE9` (`FT`) | `TIM1_CH1` AF1, open-drain, no pull. Firmware name `PUL-` (STEP). | Reel 1 Motor `PUL-` (`iSV57T-180S`) | Sinks only. Chart `W020`, `J1-13`. Anode `PUL+` is External +5V WAGO (`W018`), not `CN8-9`. Joanne confirmed that on Dec 28, 2026. | LIVE |
-| `CN10-2` | `PF13` (`FT`) | GPIO output, open-drain, no pull. Firmware name `DIR-`. | Reel 1 Motor `DIR-` | Sinks only. Chart `W021`, `J1-15`. Anode `DIR+` is External +5V WAGO (`W019`), not `CN8-9`. Joanne confirmed that on Dec 28, 2026. Forward releases the pin; reverse sinks it. | LIVE |
+| `CN10-4` | `PE9` (`FT`) | `TIM1_CH1` AF1, open-drain, no pull. Firmware name `PUL-` (STEP). | Reel 1 Motor `PUL-` (`iSV57T-180S`) | Sinks only. Chart `W020`, `J1-13`. Anode `PUL+` is External +5V WAGO (`W018`), not `CN8-9`. Joanne confirmed that on Dec 27, 2026. | LIVE |
+| `CN10-2` | `PF13` (`FT`) | GPIO output, open-drain, no pull. Firmware name `DIR-`. | Reel 1 Motor `DIR-` | Sinks only. Chart `W021`, `J1-15`. Anode `DIR+` is External +5V WAGO (`W019`), not `CN8-9`. Joanne confirmed that on Dec 27, 2026. Forward releases the pin; reverse sinks it. | LIVE |
 | `CN10-8` | `PF14` (`FT`) | GPIO input, pull-up. | Reel 1 Motor `ALM-`, drive plug pin 6 | Chart `W022`, `J1-18`. Low while healthy, high on a latched fault. Firmware treats high as fault. CubeMX label and the `main.h` comment still say `ALM+`; the bench wire is plug pin 6 (`ALM-`). | LIVE |
 | `CN10-5` | GND | Ground | Former Reel 1 Motor `ALM+` and signal-ground tie | Inner-row GND on UM1974 Table 19. Chart `W023` moves `ALM+` to Star GND WAGO. Chart `W009` replaces the old `CN10-5` ground tie with F767 Motherboard `J12-2`. | Replaced |
 | `CN8-9` | `+5V` | 5 V output from the Nucleo | Not a source on SBL-WIR-012 v2.0 | Does not feed the Gate Counter Encoder, `PUL+`, or `DIR+`. Those loads are on External +5V WAGO. What remains on `CN8-9` is not recorded. The chart does not say this pin is free. Never join external +5 V to this pin. | Not recorded |
@@ -249,5 +249,5 @@ Until that PR, treat every `TBD (verify)` cell as unassigned at the connector ev
 - UM1974 Rev 11: Table 6, Table 11, Table 12, Table 19, §7.4.1, §7.15
 - DS11532 Rev 9: Table 11, Table 13
 - Joanne bench report, Dec 27, 2026: Gate Counter Encoder through the Encoder Adapter Board; ENC2 and ENC3 removed
-- Joanne answer, Dec 28, 2026: `PUL+` and `DIR+` are connected to 5 V from the WAGO connectors
+- Joanne answer, Dec 27, 2026: `PUL+` and `DIR+` are connected to 5 V from the WAGO connectors
 - SBL-WIR-012 v2.0: 5 V PSU `JCPOWER JC-25-5`, External +5V WAGO, Star GND WAGO, F767 Motherboard `J12-2`
