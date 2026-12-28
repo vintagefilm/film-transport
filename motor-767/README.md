@@ -56,19 +56,22 @@ enable pin. It boots with the motor stopped (TIM1 off, `PE9` and
 | PUL- | PE9 `TIM1_CH1` | CN10 pin 4 | J1-13 | PUL- | AF open-drain, no pull |
 | DIR- | PF13 | CN10 pin 2 | J1-15 | DIR- | output open-drain, no pull |
 | ALM | PF14 | CN10 pin 8 | J1-18 | see below | input, pull-up |
-| +5 V | — | — | — | PUL+ and DIR+ on the external 5 V supply, not `CN8-9` | common anode |
-| GND | GND | CN10 pin 5 (inner row) | — | signal ground | |
+| +5 V | — | — | — | PUL+ and DIR+ on External +5V WAGO, not `CN8-9` | common anode |
+| GND | GND | F767 Motherboard `J12-2` | — | Star GND WAGO. Chart does not give a Zio number for `J12-2` | |
 
-Join the Nucleo ground to the drive signal ground. The open-drain pins
-only sink; the external 5 V supply pulls the opto LED. Do not enable the
+Join Star GND WAGO to the drive and the Nucleo. The open-drain pins
+only sink; External +5V WAGO pulls the opto LED. Do not enable the
 internal pull-ups on PUL or DIR, and do not switch those pins to
 push-pull.
 
-Signal ground is **CN10 pin 5**, the inner-row GND, not CN10 pin 9.
+SBL-WIR-012 v2.0 replaces the old `CN10-5` / `CN7-8` ground tie with
+Star GND WAGO to F767 Motherboard `J12-2`. `CN10-5` remains the
+inner-row GND on UM1974 Table 19. `CN10-9` is `PC2`, not ground.
 
 On the bench the ALM pair at the motor plug is swapped from the first
-drawing: **plug pin 6 goes to CN10 pin 8** (`PF14`) and **plug pin 5
-goes to CN10 pin 5** (GND). With that wiring the pin is low while the
+drawing: **plug pin 6 goes to CN10 pin 8** (`PF14`, chart `W022`) and
+**plug pin 5 (`ALM+`) goes to Star GND WAGO** (chart `W023`; this was
+`CN10-5`). With that wiring the pin is low while the
 drive is healthy and high when it latches a fault (open collector,
 internal pull-up). The firmware treats **high as fault**.
 
@@ -89,10 +92,12 @@ panel Nucleo, TX and RX crossed:
 
 Three `CALT GHS38-06G2500BML5` encoders, 2500 PPR, 10,000 counts/rev
 in 4× quadrature (`TIM_ENCODERMODE_TI12`, filter 4). `JP6` stays ON.
-Do not use `PA6`/`PA7`. The Gate Counter Encoder, its pull-ups, and
-`PUL+`/`DIR+` are on an external 5 V supply, not `CN8-9`. Never join
-that supply to `CN8-9`. Nucleo USB on before the external 5 V;
-external 5 V off before unplugging USB.
+Do not use `PA6`/`PA7`. Gate Counter Encoder `+5V` and `PUL+`/`DIR+`
+come from External +5V WAGO, fed by the 5 V PSU `JCPOWER JC-25-5`.
+The Encoder Adapter Board pull-ups go to 5 V; their exact feed point
+is not recorded (`W044`). Never join external +5 V to `CN8-9`.
+Nucleo USB on before the external 5 V; external 5 V off before
+unplugging USB. Encoder `0V` is on Star GND WAGO.
 
 | Encoder | A | B | Z |
 |---|---|---|---|
@@ -104,7 +109,7 @@ external 5 V off before unplugging USB.
 `GHS38-06G2500BML5` is a 5 V line driver. Why one revolution counted
 3,300 without the 10 kΩ pull-ups is not confirmed. These pins are 5 V
 tolerant. ENC1 Z is rising-edge with no internal pull; the Encoder
-Adapter Board has the 10 kΩ pull-ups to the external 5 V supply. ENC2 and ENC3
+Adapter Board has the 10 kΩ pull-ups to 5 V; the pull-up feed point is not recorded. ENC2 and ENC3
 are removed, and firmware holds `PD12`, `PD13`, `PD11`, `PC6`, `PC7`
 and `PB15` with internal pulldowns so those inputs do not float.
 `PD11`, `PD14` and `PB15` share `EXTI15_10`.

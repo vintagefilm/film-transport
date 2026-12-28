@@ -41,38 +41,49 @@ Connector numbers below were checked against the firmware in this repo and, for 
 - **`JP6` stays ON.** Ethernet RMII on `PA7` is preserved. UM1974 Table 11: `PA7` is Ethernet “RMII RX Data Valid”, and `JP6` ON is the Ethernet configuration. DS11532 Table 13 calls the same alternate function `ETH_RMII_CRS_DV` (AF11). UM1974 Table 19 footnote 2: with `JP6` ON, `PA7` is also tied to `CN9` pin 15. Encoder 1 does not use `PA7`, `CN7-14`, or `CN9-15`. The Gate Counter Encoder needs **zero jumper changes**.
 - **`PA6` (`CN7-12`) and `PA7` (`CN7-14`) are no longer used by Encoder 1.** `PA7` stays with Ethernet while `JP6` is ON.
 - **`CN7-10` (`PA5`, D13) is `TTa` — 3.3 V only. Do not use it for 5 V signals.** DS11532 Table 11. Default solder bridges leave the green LED on `PB0` (`SB120` ON, `SB119` OFF), so `PA5` is not the LED, and it is still forbidden for 5 V.
-- **`CN10-9` is `PC2` (A7), not ground.** Signal ground on this header is **`CN10-5`** (inner-row GND). UM1974 Table 19 also has GND on `CN10-17`, `CN10-22`, and `CN10-27`.
+- **`CN10-9` is `PC2` (A7), not ground.** UM1974 Table 19 lists inner-row GND on **`CN10-5`**, and also on `CN10-17`, `CN10-22`, and `CN10-27`. The live bench ground tie is Star GND WAGO to F767 Motherboard `J12-2` (`W009`), which replaces the old `CN7-8` / `CN10-5` tie. The chart does not give a Zio number for `J12-2`.
 - Do not wire the morpho pads.
 
 ### Power and splitters (live bench)
 
-Joanne answered on Dec 28, 2026: the 5 V for the Gate Counter Encoder, its three pull-ups, and `PUL+`/`DIR+` comes from an **external 5 V supply, not the Nucleo**. `CN8-9` (`+5V`) does **not** feed the encoder, `PUL+`, or `DIR+`. What, if anything, is still connected to `CN8-9` is **not recorded**.
+SBL-WIR-012 v2.0 is the current wiring chart. Joanne confirmed on Dec 28, 2026 that `PUL+` and `DIR+` are connected to 5 V from the WAGO connectors.
 
-The external supply's make and rating are **not recorded**. Whether its ground lands on `CN10-5` is **not recorded**. Do not invent either.
+**LIVE 5 V path.** The 5 V PSU is `JCPOWER JC-25-5`. Its `+V` feeds **External +5V WAGO** (`W004`, 18 AWG). That WAGO feeds:
 
-**Never connect that external +5 V to `CN8-9`.** `CN8-9` is an output from the Nucleo when the board is USB-powered. Feeding it from another 5 V supply back-powers the USB rail.
+- Reel 1 Motor `PUL+` (`W018`), the `iSV57T-180S` common anode
+- Reel 1 Motor `DIR+` (`W019`)
+- Gate Counter Encoder `+5V` (`W033`, red, 150 mA max)
+
+**LIVE ground path.** 5 V PSU `-V` goes to **Star GND WAGO** (`W005`). Star GND WAGO connects to F767 Motherboard `J12-2` (`W009`). That tie replaces the old `CN7-8` / `CN10-5` ground tie. Gate Counter Encoder `0V` (`W034`) and Reel 1 Motor `ALM+` (`W023`) also go to Star GND WAGO. The chart does not give a Zio `CN` number for `J12-2`. Do not invent one.
+
+**PLAN, not LIVE.** External +5V WAGO to F767 Motherboard `J12-1` (`W008`) is planned. Do not treat `J12-1` as a live feed.
+
+`CN8-9` (`+5V`) is not a source in this chart. The chart does not say `CN8-9` is free for reuse. What, if anything, is still connected to `CN8-9` is **not recorded**.
+
+**Never connect external +5 V to `CN8-9`.** `CN8-9` is an output from the Nucleo when the board is USB-powered. Feeding it from another 5 V supply back-powers the USB rail.
 
 **Power order.** Nucleo USB on before the external 5 V. External 5 V off before unplugging USB. The encoder outputs and the opto anodes are 5 V. `FT` pins tolerate 5 V only while the MCU has VDD.
 
-**External 5 V rule.** The external supply is in use now, with one encoder fitted. Three `CALT GHS38-06G2500BML5` encoders draw up to 450 mA. The earlier rule asked for a regulated **5.0 V** supply of at least **0.6 A**. That rating is a requirement, not a record of the supply on the bench.
+Chart note on `W004`: SBL-WIR-003 shows a 2 A fuse; that fuse is not fitted on record. The 5 V PSU current rating is not stated on SBL-WIR-012 v2.0.
 
 ### Gate Counter Encoder adapter (reported Dec 27, 2026)
 
 Joanne reported that the Gate Counter Encoder (ENC1, `CALT GHS38-06G2500BML5`) connects through an **Encoder Adapter Board** (breadboard). That board has three **10 kΩ** pull-up resistors to 5 V, one each on A, B, and Z. The pull-ups are required. Without them, one revolution gave **3,300** counts and **15** Z counts instead of **10,000** counts.
 
-Encoder `+5V` and the A/B/Z pull-ups come from the external 5 V supply. The exact feed point on that supply, and the breadboard positions, are **not recorded**. Do not invent a `CN` pin or a breadboard hole for them. Reference chart: **SBL-WIR-012 v2.0**.
+Gate Counter Encoder `+5V` comes from External +5V WAGO (`W033`). The three 10 kΩ pull-ups go to 5 V on the Encoder Adapter Board (`W037`, `W040`, `W043`). The exact 5 V feed point for those pull-ups is **not recorded** (`W044`). Breadboard positions are **not recorded**. Do not invent a `CN` pin or a breadboard hole for them. Reference chart: **SBL-WIR-012 v2.0**.
 
-Why the counts were wrong without the pull-ups is **not confirmed**. CALT code `L5` is a 5 V line driver. A line driver can still have push-pull outputs, so that part code does not by itself explain the missing counts. Bench checks still open: the breadboard contacts, and that the external supply ground is solidly joined to Nucleo ground.
+Why the counts were wrong without the pull-ups is **not confirmed**. CALT code `L5` is a 5 V line driver. A line driver can still have push-pull outputs, so that part code does not by itself explain the missing counts. Bench check still open: the breadboard contacts.
 
 ENC2 and ENC3 have been physically removed. Their former Zio pins stay listed below so a later restore does not invent a new assignment. Firmware may still print `enc 2` and `enc 3`; those inputs are no longer wired.
 
-Verified grounds in use:
+Grounds in use:
 
-| Zio pin | In use for |
-|---|---|
-| `CN10-5` | `iSV57T` `ALM+` plug pin 5. Whether the external 5 V ground also lands here is not recorded. |
-| `CN8-11` | 3-wire `UART4` panel-link ground (`CN8-13` is also GND on UM1974 Table 19; the wire in use is pin 11) |
-| `CN7-8` | Encoder 1 bench-test ground |
+| Point | In use for | Status |
+|---|---|---|
+| Star GND WAGO | 5 V PSU `-V` (`W005`), F767 Motherboard `J12-2` (`W009`), Gate Counter Encoder `0V` (`W034`), Reel 1 Motor `ALM+` (`W023`) | LIVE |
+| `CN8-11` | 3-wire `UART4` panel-link ground (`W090`). `CN8-13` is also GND on UM1974 Table 19; the wire in use is pin 11 | LIVE |
+| `CN10-5` | Former Reel 1 Motor `ALM+` tie. Chart `W023` says this was `CN10-5`. Replaced by Star GND WAGO | Replaced |
+| `CN7-8` | Former Gate Counter Encoder bench-test ground. Chart `W009` replaces the old `CN7-8` / `CN10-5` ground tie | Replaced |
 
 ### Live verified bench wiring
 
@@ -80,11 +91,11 @@ Zio pin checked against UM1974 Rev 11 Table 19 and `motor-767/` (`motor-767.ioc`
 
 | Zio Pin | MCU Pin | Peripheral / Mode | Connected To | Wire / Notes | Status |
 |---|---|---|---|---|---|
-| `CN10-4` | `PE9` (`FT`) | `TIM1_CH1` AF1, open-drain, no pull. Firmware name `PUL-` (STEP). | `iSV57T-180S` `PUL-` | Sinks only. Anode `PUL+` is the external 5 V supply, not `CN8-9`. `main.h` also calls this J1-13. | Live |
-| `CN10-2` | `PF13` (`FT`) | GPIO output, open-drain, no pull. Firmware name `DIR-`. | `iSV57T-180S` `DIR-` | Sinks only. Anode `DIR+` is the same external 5 V supply, not `CN8-9`. Forward releases the pin; reverse sinks it. `main.h` also calls this J1-15. | Live |
-| `CN10-8` | `PF14` (`FT`) | GPIO input, pull-up. | `iSV57T-180S` `ALM-`, drive plug pin 6 | Low while healthy, high on a latched fault. Firmware treats high as fault. CubeMX label and the `main.h` comment still say `ALM+`; the bench wire is plug pin 6 (`ALM-`). `main.h` also calls this J1-18. | Live |
-| `CN10-5` | GND | Ground | `iSV57T-180S` `ALM+`, drive plug pin 5, and signal ground | Inner-row GND. Whether the external 5 V supply ground lands here is not recorded. | Live |
-| `CN8-9` | `+5V` | 5 V output from the Nucleo | Does not feed the encoder, `PUL+`, or `DIR+` | Joanne, Dec 28, 2026: those loads are on the external 5 V supply. What remains on `CN8-9` is not recorded. Never join the external +5 V to this pin. | Not feeding encoder or opto anodes |
+| `CN10-4` | `PE9` (`FT`) | `TIM1_CH1` AF1, open-drain, no pull. Firmware name `PUL-` (STEP). | Reel 1 Motor `PUL-` (`iSV57T-180S`) | Sinks only. Chart `W020`, `J1-13`. Anode `PUL+` is External +5V WAGO (`W018`), not `CN8-9`. Joanne confirmed that on Dec 28, 2026. | LIVE |
+| `CN10-2` | `PF13` (`FT`) | GPIO output, open-drain, no pull. Firmware name `DIR-`. | Reel 1 Motor `DIR-` | Sinks only. Chart `W021`, `J1-15`. Anode `DIR+` is External +5V WAGO (`W019`), not `CN8-9`. Joanne confirmed that on Dec 28, 2026. Forward releases the pin; reverse sinks it. | LIVE |
+| `CN10-8` | `PF14` (`FT`) | GPIO input, pull-up. | Reel 1 Motor `ALM-`, drive plug pin 6 | Chart `W022`, `J1-18`. Low while healthy, high on a latched fault. Firmware treats high as fault. CubeMX label and the `main.h` comment still say `ALM+`; the bench wire is plug pin 6 (`ALM-`). | LIVE |
+| `CN10-5` | GND | Ground | Former Reel 1 Motor `ALM+` and signal-ground tie | Inner-row GND on UM1974 Table 19. Chart `W023` moves `ALM+` to Star GND WAGO. Chart `W009` replaces the old `CN10-5` ground tie with F767 Motherboard `J12-2`. | Replaced |
+| `CN8-9` | `+5V` | 5 V output from the Nucleo | Not a source on SBL-WIR-012 v2.0 | Does not feed the Gate Counter Encoder, `PUL+`, or `DIR+`. Those loads are on External +5V WAGO. What remains on `CN8-9` is not recorded. The chart does not say this pin is free. Never join external +5 V to this pin. | Not recorded |
 | `CN8-6` | `PC10` (`FT`) | `UART4_TX` AF8, 115200 8N1, 3.3 V | Panel `PC11` RX (`USART3` on the U575) | TX and RX are crossed. Pull-up in `HAL_UART_MspInit`. | Live |
 | `CN8-8` | `PC11` (`FT`) | `UART4_RX` AF8, 115200 8N1, 3.3 V | Panel `PC10` TX (`USART3` on the U575) | Crossed with the row above. | Live |
 | `CN8-11` | GND | Ground | Panel `CN8-11` | Third wire of the panel link. | Live |
@@ -101,11 +112,11 @@ Zio numbers are UM1974 Table 19. `FT` is DS11532 Table 11. Alternate functions a
 
 | Zio Pin | MCU Pin | Peripheral / Mode | Connected To | Wire / Notes | Status |
 |---|---|---|---|---|---|
-| `CN7-19` | `PB4` (`FT`) | `TIM3_CH1` AF2, single-ended | Gate Counter Encoder A, green, through the Encoder Adapter Board | `CALT GHS38-06G2500BML5`. UM1974 Table 19: `CN7-19` is D25 / `PB4`. DS11532 Table 11: `PB4` is `FT`. At reset `PB4` is `NJTRST` (DS11532 Table 11 and Table 13 AF0). HAL / CubeMX remaps it to `TIM3_CH1` AF2. `A-` heat-shrunk, not connected. Adapter board has a 10 kΩ pull-up from A to the external 5 V supply. | Live |
-| `CN7-13` | `PB5` (`FT`) | `TIM3_CH2` AF2, single-ended | Gate Counter Encoder B, white, through the Encoder Adapter Board | UM1974 Table 19: `CN7-13` is D22 / `PB5`, connected directly to `PB5`. DS11532 Table 11: `PB5` is `FT`. `SB121`/`SB122` stay default and only switch `CN7-14` (D11). `B-` heat-shrunk. Adapter board has a 10 kΩ pull-up from B to the external 5 V supply. | Live |
-| `CN7-16` | `PD14` (`FT`) | GPIO `EXTI14` | Gate Counter Encoder Z, yellow, through the Encoder Adapter Board | Index. `Z-` heat-shrunk. `PD14` can also be `TIM4_CH3` AF2; this assignment is the EXTI input. Adapter board has a 10 kΩ pull-up from Z to the external 5 V supply. | Live |
-| `CN8-9` | `+5V` | 5 V output | Does not feed Encoder 1 `+5V` | Encoder 1 `+5V` (red) comes from the external 5 V supply. The exact feed point is not recorded. Never join that supply to `CN8-9`. | Not the encoder supply |
-| `CN7-8` | GND | Ground | Encoder 1 GND, black | Verified GND, in use for the Encoder 1 bench test. | In use |
+| `CN7-19` | `PB4` (`FT`) | `TIM3_CH1` AF2, single-ended | Gate Counter Encoder A, green, through the Encoder Adapter Board | `CALT GHS38-06G2500BML5`. Chart `W035`/`W036`, `J2-11`. UM1974 Table 19: `CN7-19` is D25 / `PB4`. DS11532 Table 11: `PB4` is `FT`. At reset `PB4` is `NJTRST` (DS11532 Table 11 and Table 13 AF0). HAL / CubeMX remaps it to `TIM3_CH1` AF2. `A-` heat-shrunk, not connected (`W045`). Adapter board has a 10 kΩ pull-up on A (`W037`). Pull-up 5 V feed point is not recorded (`W044`). | LIVE |
+| `CN7-13` | `PB5` (`FT`) | `TIM3_CH2` AF2, single-ended | Gate Counter Encoder B, white, through the Encoder Adapter Board | Chart `W038`/`W039`, `J1-40`. UM1974 Table 19: `CN7-13` is D22 / `PB5`, connected directly to `PB5`. DS11532 Table 11: `PB5` is `FT`. `SB121`/`SB122` stay default and only switch `CN7-14` (D11). `B-` heat-shrunk. Adapter board has a 10 kΩ pull-up on B (`W040`). Pull-up 5 V feed point is not recorded (`W044`). | LIVE |
+| `CN7-16` | `PD14` (`FT`) | GPIO `EXTI14` | Gate Counter Encoder Z, yellow, through the Encoder Adapter Board | Chart `W041`/`W042`, `J1-21`. Index. `Z-` heat-shrunk. `PD14` can also be `TIM4_CH3` AF2; this assignment is the EXTI input. Adapter board has a 10 kΩ pull-up on Z (`W043`). Pull-up 5 V feed point is not recorded (`W044`). | LIVE |
+| `CN8-9` | `+5V` | 5 V output | Does not feed Gate Counter Encoder `+5V` | Encoder `+5V` (red) comes from External +5V WAGO (`W033`). Never join that supply to `CN8-9`. The chart does not say `CN8-9` is free. | Not recorded |
+| `CN7-8` | GND | Ground | Former Gate Counter Encoder bench-test ground | Chart `W034` puts encoder `0V` on Star GND WAGO. Chart `W009` replaces the old `CN7-8` ground tie. | Replaced |
 | `CN10-21` | `PD12` (`FT`) | `TIM4_CH1` AF2 | Encoder 2 A, Dancer | Former assignment. ENC2 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. Do not reassign this pin. | Removed |
 | `CN10-19` | `PD13` (`FT`) | `TIM4_CH2` AF2 | Encoder 2 B, Dancer | Former assignment. ENC2 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. Do not reassign this pin. | Removed |
 | `CN10-23` | `PD11` (`FT`) | GPIO EXTI (optional Z) | Encoder 2 Z, Dancer | Former optional Z. ENC2 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. No timer AF on AF2 for `PD11`. Do not reassign this pin. | Removed |
@@ -238,5 +249,5 @@ Until that PR, treat every `TBD (verify)` cell as unassigned at the connector ev
 - UM1974 Rev 11: Table 6, Table 11, Table 12, Table 19, §7.4.1, §7.15
 - DS11532 Rev 9: Table 11, Table 13
 - Joanne bench report, Dec 27, 2026: Gate Counter Encoder through the Encoder Adapter Board; ENC2 and ENC3 removed
-- Joanne answer, Dec 28, 2026: encoder +5 V, the three pull-ups, and `PUL+`/`DIR+` are on an external 5 V supply, not the Nucleo
-- SBL-WIR-012 v2.0
+- Joanne answer, Dec 28, 2026: `PUL+` and `DIR+` are connected to 5 V from the WAGO connectors
+- SBL-WIR-012 v2.0: 5 V PSU `JCPOWER JC-25-5`, External +5V WAGO, Star GND WAGO, F767 Motherboard `J12-2`
