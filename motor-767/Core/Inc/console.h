@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 void console_init(void);
+void console_puts(const char *text);
 void console_poll(void);
 void console_rx_isr(void);
 void console_rx_rearm(void);

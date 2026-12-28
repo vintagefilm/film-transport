@@ -77,6 +77,10 @@ Zio pin checked against UM1974 Rev 11 Table 19 and `motor-767/` (`motor-767.ioc`
 | `CN8-6` | `PC10` (`FT`) | `UART4_TX` AF8, 115200 8N1, 3.3 V | Panel `PC11` RX (`USART3` on the U575) | TX and RX are crossed. Pull-up in `HAL_UART_MspInit`. | Live |
 | `CN8-8` | `PC11` (`FT`) | `UART4_RX` AF8, 115200 8N1, 3.3 V | Panel `PC10` TX (`USART3` on the U575) | Crossed with the row above. | Live |
 | `CN8-11` | GND | Ground | Panel `CN8-11` | Third wire of the panel link. | Live |
+| `CN9-25` | `PD0` (`FT`) | `CAN1_RX` AF9 | `SN65HVD230` RX → Take-Up Tension Motor (`CubeMars GL60 II KV28`) | 1 Mbit/s CAN1. Firmware `motor-767` starts CAN1 at boot and never transmits until a `can` CLI command. | Live |
+| `CN9-27` | `PD1` (`FT`) | `CAN1_TX` AF9 | `SN65HVD230` TX → Take-Up Tension Motor (`CubeMars GL60 II KV28`) | Same CAN1 bus. Do not move `USART3` `PD8`/`PD9` or the encoder pins. | Live |
+| `CN8-7` | `+3V3` | 3.3 V | `SN65HVD230` VCC | Transceiver is 3.3 V. Do not power it from `CN8-9` `+5V`. | Live |
+| `CN9-23` | GND | Ground | `SN65HVD230` GND | CAN transceiver ground. | Live |
 
 `USART3` (`PD8` TX, `PD9` RX, AF7, 115200 8N1) is the ST-LINK virtual COM port on `COM3`. It is not the panel link.
 
@@ -96,9 +100,7 @@ These pins are **not in `motor-767.ioc` yet**. Zio numbers are UM1974 Table 19. 
 | `CN10-23` | `PD11` (`FT`) | GPIO EXTI (optional Z) | Encoder 2 Z, Dancer | Optional. No timer AF on AF2 for `PD11`. | Planned, optional |
 | `CN7-1` | `PC6` (`FT`) | `TIM8_CH1` AF3 | Encoder 3 A, Dancer | `PC6` is also `TIM3_CH1` AF2. Encoder 3 uses AF3. Encoder 1 owns `TIM3` on `PB4`/`PB5`. | Planned |
 | `CN7-11` | `PC7` (`FT`) | `TIM8_CH2` AF3 | Encoder 3 B, Dancer | `PC7` is also `TIM3_CH2` AF2. Encoder 3 uses AF3. | Planned |
-| `CN7-3` | `PB15` (`FT`) | GPIO EXTI (optional Z) | Encoder 3 Z, Dancer | Optional. `PB15` is also `TIM8_CH3N` AF3; leave that channel off so the index pin stays GPIO. | Planned, optional |
-| `CN9-25` | `PD0` (`FT`) | `CAN1_RX` AF9 | `SN65HVD230` RX → CubeMars GL60 II | UM1974 function column: `CAN_RX` / `CAN_1`. | Planned |
-| `CN9-27` | `PD1` (`FT`) | `CAN1_TX` AF9 | `SN65HVD230` TX → CubeMars GL60 II | UM1974 function column: `CAN_TX` / `CAN_1`. | Planned |
+| `CN7-3` | `PB15` (`FT`) | GPIO EXTI15 | Encoder 3 Z, yellow | Verified wired. Tested Dec 23, 2026: 9,996 / 10,004 counts/rev across Z. `PB15` is also `TIM8_CH3N` AF3; leave that channel off so the index pin stays GPIO. | Live |
 
 Encoder `A-` / `B-` / `Z-` leads stay individually heat-shrunk. They are not landed on the Nucleo.
 
