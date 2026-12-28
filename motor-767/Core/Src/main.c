@@ -419,7 +419,8 @@ static void MX_GPIO_Init(void)
   /* ENC1 Z: rising edge, no internal pull. The Gate Counter Encoder is
    * CALT GHS38-06G2500BML5. CALT code L5 is a 5 V line driver, and the
    * A-/B-/Z- leads stay heat-shrunk. Joanne's Dec 27 adapter board adds
-   * a 10 kOhm pull-up on Z. These pins are FT. PD14 shares EXTI15_10.
+   * a 10 kOhm pull-up on Z. Why the pull-up was required is not
+   * confirmed. These pins are FT. PD14 shares EXTI15_10.
    * ENC2 Z (PD11) and ENC3 Z (PB15) are unwired: pulldown holds them
    * low so a floating input cannot raise a false index interrupt. */
   gpio.Pin = ENC1_Z_Pin;

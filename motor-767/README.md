@@ -56,11 +56,11 @@ enable pin. It boots with the motor stopped (TIM1 off, `PE9` and
 | PUL- | PE9 `TIM1_CH1` | CN10 pin 4 | J1-13 | PUL- | AF open-drain, no pull |
 | DIR- | PF13 | CN10 pin 2 | J1-15 | DIR- | output open-drain, no pull |
 | ALM | PF14 | CN10 pin 8 | J1-18 | see below | input, pull-up |
-| +5 V | — | — | — | PUL+ and DIR+ tied to the drive +5 V | common anode |
+| +5 V | — | — | — | PUL+ and DIR+ on the external 5 V supply, not `CN8-9` | common anode |
 | GND | GND | CN10 pin 5 (inner row) | — | signal ground | |
 
 Join the Nucleo ground to the drive signal ground. The open-drain pins
-only sink; the drive's +5 V pulls the opto LED. Do not enable the
+only sink; the external 5 V supply pulls the opto LED. Do not enable the
 internal pull-ups on PUL or DIR, and do not switch those pins to
 push-pull.
 
@@ -89,8 +89,10 @@ panel Nucleo, TX and RX crossed:
 
 Three `CALT GHS38-06G2500BML5` encoders, 2500 PPR, 10,000 counts/rev
 in 4× quadrature (`TIM_ENCODERMODE_TI12`, filter 4). `JP6` stays ON.
-Do not use `PA6`/`PA7`. Three encoders need the external 5 V rail;
-USB cannot supply all three.
+Do not use `PA6`/`PA7`. The Gate Counter Encoder, its pull-ups, and
+`PUL+`/`DIR+` are on an external 5 V supply, not `CN8-9`. Never join
+that supply to `CN8-9`. Nucleo USB on before the external 5 V;
+external 5 V off before unplugging USB.
 
 | Encoder | A | B | Z |
 |---|---|---|---|
@@ -99,9 +101,10 @@ USB cannot supply all three.
 | ENC3 Dancer 2, `TIM8` | PC6 `TIM8_CH1` AF3, CN7-1 | PC7 `TIM8_CH2` AF3, CN7-11 | PB15 `EXTI15`, CN7-3 |
 
 `A-` / `B-` / `Z-` stay heat-shrunk. CALT code `L5` in
-`GHS38-06G2500BML5` is a 5 V line driver, not a push-pull output.
-These pins are 5 V tolerant. ENC1 Z is rising-edge with no internal
-pull; the Encoder Adapter Board has the 10 kΩ pull-ups. ENC2 and ENC3
+`GHS38-06G2500BML5` is a 5 V line driver. Why one revolution counted
+3,300 without the 10 kΩ pull-ups is not confirmed. These pins are 5 V
+tolerant. ENC1 Z is rising-edge with no internal pull; the Encoder
+Adapter Board has the 10 kΩ pull-ups to the external 5 V supply. ENC2 and ENC3
 are removed, and firmware holds `PD12`, `PD13`, `PD11`, `PC6`, `PC7`
 and `PB15` with internal pulldowns so those inputs do not float.
 `PD11`, `PD14` and `PB15` share `EXTI15_10`.
