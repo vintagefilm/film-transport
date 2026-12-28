@@ -139,7 +139,10 @@ See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
 /* Normal assert() semantics without relying on the provision of an assert.h
 header file. */
 /* USER CODE BEGIN 1 */
-#define configASSERT( x ) if ((x) == 0) {taskDISABLE_INTERRUPTS(); for( ;; );}
+/* Cut STEP/DIR before masking interrupts. A bare loop would leave TIM1
+ * pulsing until the watchdog reset. */
+void motor_hw_assert_failed(void);
+#define configASSERT( x ) if ((x) == 0) { motor_hw_assert_failed(); }
 /* USER CODE END 1 */
 
 /* Definitions that map the FreeRTOS port interrupt handlers to their CMSIS

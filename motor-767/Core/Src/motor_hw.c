@@ -237,6 +237,14 @@ void motor_hw_emergency_stop(void)
   hw_blank = 0u;
 }
 
+void motor_hw_assert_failed(void)
+{
+  motor_hw_emergency_stop();
+  __disable_irq();
+  for (;;) {
+  }
+}
+
 void motor_hw_watchdog_init(void)
 {
   /* LSI 32 kHz, prescaler 32, reload 99: (99+1)*32/32000 = 100 ms. */

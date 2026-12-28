@@ -416,8 +416,12 @@ static void MX_GPIO_Init(void)
   gpio.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOB, &gpio);
 
-  /* Encoder Z pins: rising edge, no pull. BML5 outputs are push-pull
-   * 5 V and these pins are FT. PD11, PD14 and PB15 share EXTI15_10. */
+  /* ENC1 Z: rising edge, no internal pull. The Gate Counter Encoder is
+   * CALT GHS38-06G2500BML5. CALT code L5 is a 5 V line driver, and the
+   * A-/B-/Z- leads stay heat-shrunk. Joanne's Dec 27 adapter board adds
+   * a 10 kOhm pull-up on Z. These pins are FT. PD14 shares EXTI15_10.
+   * ENC2 Z (PD11) and ENC3 Z (PB15) are unwired: pulldown holds them
+   * low so a floating input cannot raise a false index interrupt. */
   gpio.Pin = ENC1_Z_Pin;
   gpio.Mode = GPIO_MODE_IT_RISING;
   gpio.Pull = GPIO_NOPULL;
@@ -425,12 +429,12 @@ static void MX_GPIO_Init(void)
 
   gpio.Pin = ENC2_Z_Pin;
   gpio.Mode = GPIO_MODE_IT_RISING;
-  gpio.Pull = GPIO_NOPULL;
+  gpio.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(ENC2_Z_GPIO_Port, &gpio);
 
   gpio.Pin = ENC3_Z_Pin;
   gpio.Mode = GPIO_MODE_IT_RISING;
-  gpio.Pull = GPIO_NOPULL;
+  gpio.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(ENC3_Z_GPIO_Port, &gpio);
 
   /* Lower priority than TIM1 step (6), UART4 (6) and USART3 (7).

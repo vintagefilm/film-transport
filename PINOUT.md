@@ -61,6 +61,8 @@ Joanne reported that the Gate Counter Encoder (ENC1, `CALT GHS38-06G2500BML5`) c
 
 The exact 5 V feed point for those pull-ups, and the breadboard positions, are **not recorded**. Do not invent a `CN` pin or a breadboard hole for them. Reference chart: **SBL-WIR-012 v2.0**.
 
+The tables below still record the earlier bench wiring: `CN8-9` supplies `PUL+`, `DIR+`, and Encoder 1 `+5V`. Issue #12 recorded that the encoders and the step/dir opto anodes had moved to a separate 5 V rail. Those two records disagree, and Joanne has not yet said which supply feeds encoder `+5V`, the three pull-ups, and `PUL+`/`DIR+`. Until that is recorded, these rows stay as the last written wiring. If any of those loads is on an external 5 V supply, that supply's ground belongs on `CN10-5`, Nucleo USB comes on before the 5 V rail, and the 5 V rail goes off before USB is unplugged (issue #12 item 3).
+
 ENC2 and ENC3 have been physically removed. Their former Zio pins stay listed below so a later restore does not invent a new assignment. Firmware may still print `enc 2` and `enc 3`; those inputs are no longer wired.
 
 Verified grounds in use:
@@ -103,12 +105,12 @@ Zio numbers are UM1974 Table 19. `FT` is DS11532 Table 11. Alternate functions a
 | `CN7-16` | `PD14` (`FT`) | GPIO `EXTI14` | Gate Counter Encoder Z, yellow, through the Encoder Adapter Board | Index. `Z-` heat-shrunk. `PD14` can also be `TIM4_CH3` AF2; this assignment is the EXTI input. Adapter board has a 10 kΩ pull-up from Z to 5 V. | Live |
 | `CN8-9` | `+5V` | 5 V output | Encoder 1 `+5V`, red | WAGO splitter already on `CN8-9`. Single-encoder bench only (≤150 mA). Three encoders use the external 5 V rule above. This row is the encoder supply recorded earlier; the adapter-board pull-up 5 V feed point is not recorded. | Live (1-enc bench) |
 | `CN7-8` | GND | Ground | Encoder 1 GND, black | Verified GND, in use for the Encoder 1 bench test. | In use |
-| `CN10-21` | `PD12` (`FT`) | `TIM4_CH1` AF2 | Encoder 2 A, Dancer | Former assignment. ENC2 physically removed Dec 27, 2026. Do not reassign this pin. | Removed |
-| `CN10-19` | `PD13` (`FT`) | `TIM4_CH2` AF2 | Encoder 2 B, Dancer | Former assignment. ENC2 physically removed Dec 27, 2026. Do not reassign this pin. | Removed |
-| `CN10-23` | `PD11` (`FT`) | GPIO EXTI (optional Z) | Encoder 2 Z, Dancer | Former optional Z. ENC2 physically removed Dec 27, 2026. No timer AF on AF2 for `PD11`. Do not reassign this pin. | Removed |
-| `CN7-1` | `PC6` (`FT`) | `TIM8_CH1` AF3 | Encoder 3 A, Dancer | Former assignment. ENC3 physically removed Dec 27, 2026. `PC6` is also `TIM3_CH1` AF2. Encoder 3 used AF3. Encoder 1 owns `TIM3` on `PB4`/`PB5`. Do not reassign this pin. | Removed |
-| `CN7-11` | `PC7` (`FT`) | `TIM8_CH2` AF3 | Encoder 3 B, Dancer | Former assignment. ENC3 physically removed Dec 27, 2026. `PC7` is also `TIM3_CH2` AF2. Encoder 3 used AF3. Do not reassign this pin. | Removed |
-| `CN7-3` | `PB15` (`FT`) | GPIO EXTI15 | Encoder 3 Z, yellow | Former assignment. Tested Dec 23, 2026 while fitted: 9,996 / 10,004 counts/rev across Z. ENC3 physically removed Dec 27, 2026. `PB15` is also `TIM8_CH3N` AF3; leave that channel off so the index pin stays GPIO. Do not reassign this pin. | Removed |
+| `CN10-21` | `PD12` (`FT`) | `TIM4_CH1` AF2 | Encoder 2 A, Dancer | Former assignment. ENC2 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. Do not reassign this pin. | Removed |
+| `CN10-19` | `PD13` (`FT`) | `TIM4_CH2` AF2 | Encoder 2 B, Dancer | Former assignment. ENC2 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. Do not reassign this pin. | Removed |
+| `CN10-23` | `PD11` (`FT`) | GPIO EXTI (optional Z) | Encoder 2 Z, Dancer | Former optional Z. ENC2 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. No timer AF on AF2 for `PD11`. Do not reassign this pin. | Removed |
+| `CN7-1` | `PC6` (`FT`) | `TIM8_CH1` AF3 | Encoder 3 A, Dancer | Former assignment. ENC3 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. `PC6` is also `TIM3_CH1` AF2. Encoder 3 used AF3. Encoder 1 owns `TIM3` on `PB4`/`PB5`. Do not reassign this pin. | Removed |
+| `CN7-11` | `PC7` (`FT`) | `TIM8_CH2` AF3 | Encoder 3 B, Dancer | Former assignment. ENC3 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. `PC7` is also `TIM3_CH2` AF2. Encoder 3 used AF3. Do not reassign this pin. | Removed |
+| `CN7-3` | `PB15` (`FT`) | GPIO EXTI15 | Encoder 3 Z, yellow | Former assignment. Tested Dec 23, 2026 while fitted: 9,996 / 10,004 counts/rev across Z. ENC3 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. `PB15` is also `TIM8_CH3N` AF3; leave that channel off so the index pin stays GPIO. Do not reassign this pin. | Removed |
 
 Encoder `A-` / `B-` / `Z-` leads stay individually heat-shrunk. They are not landed on the Nucleo.
 

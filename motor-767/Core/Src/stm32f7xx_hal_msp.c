@@ -39,8 +39,9 @@ void HAL_TIM_Encoder_MspInit(TIM_HandleTypeDef *htim)
     __HAL_RCC_GPIOB_CLK_ENABLE();
 
     /* Gate Counter Encoder A/B: PB4 TIM3_CH1, PB5 TIM3_CH2, AF2.
-     * CN7-19 and CN7-13. Push-pull 5 V line driver, pins are FT, no pull.
-     * PA6/PA7 are not used. */
+     * CN7-19 and CN7-13. CALT L5 is a 5 V line driver; A-/B- stay
+     * heat-shrunk. Pins are FT. No internal pull: the adapter board
+     * has the 10 kOhm pull-ups. PA6/PA7 are not used. */
     gpio.Pin = ENC1_A_Pin | ENC1_B_Pin;
     gpio.Alternate = GPIO_AF2_TIM3;
     HAL_GPIO_Init(GPIOB, &gpio);
@@ -52,10 +53,13 @@ void HAL_TIM_Encoder_MspInit(TIM_HandleTypeDef *htim)
     __HAL_RCC_GPIOD_CLK_ENABLE();
 
     /* Dancer 1 A/B: PD12 TIM4_CH1, PD13 TIM4_CH2, AF2.
-     * CN10-21 and CN10-19. */
+     * CN10-21 and CN10-19. ENC2 is removed: internal pulldown so the
+     * unwired inputs do not float and invent counts. */
+    gpio.Pull = GPIO_PULLDOWN;
     gpio.Pin = ENC2_A_Pin | ENC2_B_Pin;
     gpio.Alternate = GPIO_AF2_TIM4;
     HAL_GPIO_Init(GPIOD, &gpio);
+    gpio.Pull = GPIO_NOPULL;
     return;
   }
 
@@ -64,7 +68,9 @@ void HAL_TIM_Encoder_MspInit(TIM_HandleTypeDef *htim)
     __HAL_RCC_GPIOC_CLK_ENABLE();
 
     /* Dancer 2 A/B: PC6 TIM8_CH1, PC7 TIM8_CH2, AF3.
-     * CN7-1 and CN7-11. AF3 keeps TIM3 on PB4/PB5. */
+     * CN7-1 and CN7-11. AF3 keeps TIM3 on PB4/PB5. ENC3 is removed:
+     * internal pulldown so the unwired inputs do not float. */
+    gpio.Pull = GPIO_PULLDOWN;
     gpio.Pin = ENC3_A_Pin | ENC3_B_Pin;
     gpio.Alternate = GPIO_AF3_TIM8;
     HAL_GPIO_Init(GPIOC, &gpio);

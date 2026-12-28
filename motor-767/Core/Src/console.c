@@ -451,6 +451,33 @@ static void console_can_special(uint8_t cmd, char *args, const char *usage)
   console_print_rx_or_none(before);
 }
 
+/* ENC3 was removed, so can pulse reads the GL60 II MIT position reply.
+ * A zero-torque frame is the query; the motor answers with its position. */
+static uint8_t console_mit_pos_query(uint32_t id, uint16_t *pos)
+{
+  uint8_t zero[8];
+  can_bench_frame_t frame;
+  cubemars_mit_reply_t reply;
+  uint32_t before;
+
+  cubemars_mit_pack_torque(0, zero);
+  can_bench_drain();
+  before = can_bench_rx_count();
+  if (can_bench_send(id, zero) != 0) {
+    return 0u;
+  }
+  if (can_bench_rx_count() == before &&
+      !can_bench_wait_rx(&frame, CAN_REPLY_MS)) {
+    return 0u;
+  }
+  if (!can_bench_last_rx(&frame) || frame.dlc < 6u) {
+    return 0u;
+  }
+  cubemars_mit_unpack_reply(frame.data, &reply);
+  *pos = reply.pos;
+  return 1u;
+}
+
 static void console_can_pulse(char *args)
 {
   char *tok1 = next_token(&args);
@@ -461,8 +488,10 @@ static void console_can_pulse(char *args)
   int32_t nm_mnm = 0;
   uint8_t data[8];
   uint8_t zero[8];
-  int32_t before_pos;
-  int32_t after_pos;
+  uint16_t before_pos = 0u;
+  uint16_t after_pos = 0u;
+  uint8_t before_ok;
+  uint8_t after_ok;
   uint32_t rx_before;
   uint32_t start;
   int n;
@@ -493,8 +522,7 @@ static void console_can_pulse(char *args)
 
   cubemars_mit_pack_torque(nm_mnm, data);
   cubemars_mit_pack_torque(0, zero);
-  encoder_quad_poll();
-  before_pos = encoder_quad_pos(3u);
+  before_ok = console_mit_pos_query(id, &before_pos);
 
   n = snprintf((char *)tx_buf, sizeof tx_buf,
                "can pulse id=0x%03lX nm_mnm=%ld ms=%lu t_ff=0x%03X\r\n",
@@ -555,14 +583,16 @@ static void console_can_pulse(char *args)
     }
     can_bench_drain();
   }
-  encoder_quad_poll();
-  after_pos = encoder_quad_pos(3u);
-
-  n = snprintf((char *)tx_buf, sizeof tx_buf,
-               "ENC3 before=%ld after=%ld delta_counts=%ld\r\n",
-               (long)before_pos,
-               (long)after_pos,
-               (long)(after_pos - before_pos));
+  after_ok = console_mit_pos_query(id, &after_pos);
+  if (before_ok && after_ok) {
+    n = snprintf((char *)tx_buf, sizeof tx_buf,
+                 "mit pos before=0x%04X after=0x%04X delta=%d\r\n",
+                 (unsigned)before_pos,
+                 (unsigned)after_pos,
+                 (int)(int16_t)(after_pos - before_pos));
+  } else {
+    n = snprintf((char *)tx_buf, sizeof tx_buf, "mit pos none\r\n");
+  }
   if (n > 0) {
     console_write((char *)tx_buf, (uint16_t)n);
   }

@@ -98,8 +98,12 @@ USB cannot supply all three.
 | ENC2 Dancer 1, `TIM4` | PD12 `TIM4_CH1` AF2, CN10-21 | PD13 `TIM4_CH2` AF2, CN10-19 | PD11 `EXTI11`, CN10-23 |
 | ENC3 Dancer 2, `TIM8` | PC6 `TIM8_CH1` AF3, CN7-1 | PC7 `TIM8_CH2` AF3, CN7-11 | PB15 `EXTI15`, CN7-3 |
 
-`A-` / `B-` / `Z-` stay heat-shrunk. The BML5 outputs are push-pull
-5 V; these pins are 5 V tolerant. Z inputs are rising-edge, no pull.
+`A-` / `B-` / `Z-` stay heat-shrunk. CALT code `L5` in
+`GHS38-06G2500BML5` is a 5 V line driver, not a push-pull output.
+These pins are 5 V tolerant. ENC1 Z is rising-edge with no internal
+pull; the Encoder Adapter Board has the 10 kΩ pull-ups. ENC2 and ENC3
+are removed, and firmware holds `PD12`, `PD13`, `PD11`, `PC6`, `PC7`
+and `PB15` with internal pulldowns so those inputs do not float.
 `PD11`, `PD14` and `PB15` share `EXTI15_10`.
 
 On-board only:
@@ -293,7 +297,7 @@ USART3, 115200 8N1. These commands do not go out on UART4.
 | `can enable [id]` | Enter Motor Mode, default `0x01` |
 | `can disable [id]` | Exit Motor Mode, default `0x01` |
 | `can zero [id]` | Zero Position, default `0x01` |
-| `can pulse [id] <nm> <ms>` | Stage 4 pulse. Rejects `|nm| > 0.15` or `ms` outside `1..200`. Always sends zero torque after |
+| `can pulse [id] <nm> <ms>` | Stage 4 pulse. Rejects `|nm| > 0.15` or `ms` outside `1..200`. Always sends zero torque after, retries that frame, then Exit Motor Mode if needed. Prints the GL60 II MIT position before and after. ENC3 is no longer fitted, so this command does not use `enc 3`. |
 | `can raw <id> <b0> .. <b7>` | one raw 8-byte standard frame. Data bytes are hex, with or without `0x`. Not torque-capped; `can pulse` is the 0.15 N·m limit |
 
 `pos` is the unwrapped signed 32-bit count. `raw_cnt` is the 16-bit

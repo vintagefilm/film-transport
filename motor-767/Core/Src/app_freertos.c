@@ -9,6 +9,8 @@
 #include "app_freertos.h"
 #include "can_bench.h"
 #include "cmsis_os.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #include "console.h"
 #include "encoder_quad.h"
 #include "main.h"
@@ -27,8 +29,10 @@ static volatile uint8_t motor_log_ready;
 
 static void motor_publish_log(void)
 {
+  taskENTER_CRITICAL();
   motor_log = motor;
   motor_log_ready = 1u;
+  taskEXIT_CRITICAL();
 }
 
 void app_freertos_init(void)
@@ -113,7 +117,13 @@ void StartConsoleTask(void *argument)
     console_poll();
     can_bench_drain();
     if (motor_log_ready) {
-      motor_hw_log(&motor_log, HAL_GetTick(), panel_link_drops(),
+      panel_motor_t snap;
+
+      /* MotionTask can overwrite motor_log while this line is printed. */
+      taskENTER_CRITICAL();
+      snap = motor_log;
+      taskEXIT_CRITICAL();
+      motor_hw_log(&snap, HAL_GetTick(), panel_link_drops(),
                    panel_link_errors());
     }
     last_wake += CONSOLE_PERIOD_MS;

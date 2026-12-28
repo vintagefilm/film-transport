@@ -2,7 +2,8 @@
  * ENC1 Gate Counter Encoder on TIM3 is the encoder still fitted.
  * ENC2 (TIM4) and ENC3 (TIM8) were removed from the machine. Their
  * timer and Z-index support stays in this build so the existing
- * `enc 2` / `enc 3` console lines keep the same format. */
+ * `enc 2` / `enc 3` console lines keep the same format. The six
+ * unwired inputs use internal pulldowns. */
 #ifndef ENCODER_QUAD_H
 #define ENCODER_QUAD_H
 
