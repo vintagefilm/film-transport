@@ -1,7 +1,8 @@
 # 767 motor control board
 
-NUCLEO-F767ZI (`MB1137`, `STM32F767ZIT6`) firmware for one StepperOnline
-`iSV57T-180S` integrated servo. The panel tells it what to do over a
+NUCLEO-F767ZI (`MB1137`, `STM32F767ZIT6`) firmware for two StepperOnline
+`iSV57T-180S` integrated servos: Reel 1 Motor (feed, left) and Reel 2 Motor
+(take-up, right). The panel tells it what to do over a
 3.3 V UART; this board steps the drive and sends telemetry back. The
 firmware is STM32 HAL, in the shape STM32CubeIDE 1.18 expects (`.ioc`,
 `.project`, `.cproject`, `Core/`, vendored HAL and CMSIS). Peripheral
@@ -43,17 +44,22 @@ make -C motor-767 test     # host tests of the link and the motion
 
 ## Wiring
 
-Common-anode, 5 V opto inputs. `PE9`, `PF13` and `PF14` are 5 V
-tolerant (DS11532 Table 11). The drive has **no enable input**: it is
-enabled whenever its supply is on, so the firmware never drives an
-enable pin. It boots with the motor stopped (TIM1 off, `PE9` and
-`PF13` open-drain, high-Z, no step pulses).
+Common-anode, 5 V opto inputs. `PE9`, `PF13`, `PF14`, `PF9`, `PE3`
+and `PE4` are 5 V tolerant (DS11532 Table 11). Each drive has **no
+enable input**: it is enabled whenever its supply is on, so the
+firmware never drives an enable pin. It boots with both reels stopped
+(TIM1 and TIM14 off, the PUL and DIR pins open-drain, high-Z, no step
+pulses).
 
 | Signal | MCU | Nucleo | Zio J1 | Drive | GPIO |
 |---|---|---|---|---|---|
-| PUL- | PE9 `TIM1_CH1` | CN10 pin 4 | J1-13 | PUL- | AF open-drain, no pull |
-| DIR- | PF13 | CN10 pin 2 | J1-15 | DIR- | output open-drain, no pull |
-| ALM | PF14 | CN10 pin 8 | J1-18 | see below | input, pull-up |
+| Reel 1 PUL- | PE9 `TIM1_CH1` | CN10 pin 4 | J1-13 | PUL- | AF open-drain, no pull |
+| Reel 1 DIR- | PF13 | CN10 pin 2 | J1-15 | DIR- | output open-drain, no pull |
+| Reel 1 ALM | PF14 | CN10 pin 8 | J1-18 | see below | input, pull-up |
+| Reel 2 PUL- | PF9 `TIM14_CH1` | CN9 pin 28 | — | PUL- | AF open-drain, no pull |
+| Reel 2 DIR- | PE3 | CN9 pin 22 | — | DIR- | output open-drain, no pull |
+| Reel 2 ALM+ | PE4 | CN9 pin 16 | — | plug pin 5 | input, pull-up, high = alarm |
+| Reel 2 ALM- | GND | CN9 pin 12 | — | plug pin 6 | ground |
 | +5 V | — | — | — | PUL+ and DIR+ tied to the drive +5 V | common anode |
 | GND | GND | CN10 pin 5 (inner row) | — | signal ground | |
 
@@ -114,9 +120,11 @@ The console prints one status line about four times a second.
 Type `help` for the three-encoder bench commands.
 
 ```
-LINK PLAY     dir=FWD hz= 6000 rpm= 90.00 frame=12 tension=1 lamp=0 alm=0 fault=0
-WAIT STOP     dir=FWD hz=    0 rpm=  0.00 frame=0 tension=0 lamp=0 alm=0 fault=0
+LINK PLAY     dir=FWD hz= 6000 rpm= 90.00 frame=12 tension=1 lamp=0 alm=0 fault=0 drop=0 err=0 wind=AA alm1=0 alm2=0
+WAIT STOP     dir=FWD hz=    0 rpm=  0.00 frame=0 tension=0 lamp=0 alm=0 fault=0 drop=0 err=0 wind=AA alm1=0 alm2=0
 ```
+
+`wind` is feed then take-up (`AA`, `AB`, `BA`, `BB`). `alm` is 1 when either reel alarm is high. `alm1` is Reel 1, `alm2` is Reel 2.
 
 `LINK` / `WAIT` is the panel link. `tension` is the simulated taut
 flag (not merely the panel's request). `lamp` is the preview lamp.
@@ -181,9 +189,9 @@ Bench rules (`BENCH_SIM_TENSION` is 1; there is no dancer input yet):
    latches the same way, even if the shaft has not started yet. Lamp
    off or tension back on does not resume that request. The tension
    timer starts again once the link is back.
-5. `PF14` high stops TIM1 on that tick (no ramp), latches `fault`, and
-   lights LD3. B1 clears the latch only after `PF14` is low again, and
-   the motor stays stopped.
+5. `PF14` or `PE4` high stops both reel timers on that tick (no ramp),
+   latches `fault`, and lights LD3. B1 clears the latch only after both
+   alarm pins are low again, and the motors stay stopped.
 6. B1 while the shaft is moving (or a step is queued) is a local
    ramp-stop. It holds through later PLAY frames until the panel sends
    STOP or PAUSE, so the next run is a new request.
@@ -232,15 +240,26 @@ The firmware does not read the switches.
 | `Core/Src/stm32f7xx_hal_msp.c` | USART3, UART4, TIM3, TIM4 and TIM8 clocks and pins. |
 | `test/` | Host build of `motion/` (`make test`). |
 
-Forward leaves the DIR opto off (pin released). Reverse sinks DIR.
-Swap `DIR_LEVEL_FWD` / `DIR_LEVEL_REV` in `Core/Src/motor_hw.c` if the
-shaft runs the wrong way, and only while pulses are off.
+A-wind turns a reel counterclockwise from the front during forward
+motion. B-wind turns it clockwise. Reverse flips both. Default is A/A.
+`REEL1_DIR_CCW_LEVEL` and `REEL2_DIR_CCW_LEVEL` in `Core/Inc/reel_config.h`
+are the DIR levels that produce counterclockwise. Measure each once by
+jogging that reel slowly. Wind changes are accepted only while stopped.
+Reel 2 runs at the same commanded step rate as Reel 1. Diameter
+compensation is not in this build.
+
+Console: `wind` prints the current pair. `wind A B` sets feed A and
+take-up B while stopped, and answers `wind refused: transport moving`
+otherwise. UART4 accepts `LINK_WIND` (`0x13`) and replies `LINK_WIND_ACK`.
+The U575 panel ignores those frames.
 
 ## Still open
 
-Feed and take-up motors, the framing motor, a real dancer arm (this
-build only simulates the 1 s tension delay), the preview lamp output,
-what framing −500..+500 means in steps, and a real LIMIT input.
+Reel diameter compensation and the dancer loop, the framing motor, a
+real dancer arm (this build only simulates the 1 s tension delay), the
+preview lamp output, what framing −500..+500 means in steps, and a real
+LIMIT input. Both reel motors currently run at the same commanded step
+rate.
 `BENCH_SIM_TENSION` in `motion/panel_motor.h` is the switch for the
 simulated taut delay.
 

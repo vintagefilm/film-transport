@@ -109,6 +109,11 @@ class NucleoBackend(ABC):
         """Lines that arrived since the last call (status, stream, RX)."""
 
     @abstractmethod
+    def set_wind(self, feed: str, takeup: str) -> TransportAck:
+        """Set feed and take-up A/B wind. Refused while the transport is moving."""
+        del feed, takeup
+        return TransportAck(False, "This Nucleo backend has no wind command.")
+
     def status(self) -> ScannerStatus | None:
         """Latest parsed 4 Hz status, if one has been seen."""
 

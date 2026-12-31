@@ -101,6 +101,11 @@ class SerialConsoleBackend(NucleoBackend):
             _PHASE2.format(label=action, port=self._port or "COM3"),
         )
 
+    def set_wind(self, feed: str, takeup: str) -> TransportAck:
+        command = f"wind {feed.upper()} {takeup.upper()}"
+        self.send_command(command)
+        return TransportAck(True, f"Sent {command} to {self._port or 'COM3'}.")
+
     def request_transport(self, action: TransportAction) -> TransportAck:
         return TransportAck(
             False,

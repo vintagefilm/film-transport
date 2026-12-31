@@ -321,7 +321,8 @@ class EncoderPanel(QFrame):
             f"{status.link}  {status.transport}  dir {status.direction}  "
             f"hz {status.hz}  rpm {status.rpm:.2f}  frame {status.frame}  "
             f"tension {status.tension}  lamp {status.lamp}  "
-            f"alm {status.alarm}  fault {status.fault}"
+            f"alm {status.alarm}  alm1 {status.alm1}  alm2 {status.alm2}  "
+            f"wind {status.wind}  fault {status.fault}"
         )
 
     def set_notice(self, text: str, level: str = "info") -> None:

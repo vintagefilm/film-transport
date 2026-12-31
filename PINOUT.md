@@ -48,8 +48,10 @@ Connector numbers below were checked against the firmware in this repo and, for 
 
 `CN8-9` (`+5V`) is **OCCUPIED**. It feeds a WAGO splitter that supplies:
 
-- `iSV57T-180S` `PUL+` / `DIR+` common anode, about 20 mA
+- Reel 1 Motor `iSV57T-180S` `PUL+` / `DIR+` common anode, about 20 mA
 - Encoder 1 `+5V` (red), ≤150 mA, during the single-encoder bench test
+
+Reel 2 Motor `PUL+` / `DIR+` are on the external +5 V, not on `CN8-9`.
 
 That load stays inside the UM1974 USB budget. §7.4.1 and Table 6: with `JP1` OFF the board and its shield may draw **300 mA maximum** from the ST-LINK USB connector. `LD5` lights only above the 500 mA hardware limit; the allowed USB budget is still 300 mA.
 
@@ -59,9 +61,16 @@ Verified grounds in use:
 
 | Zio pin | In use for |
 |---|---|
-| `CN10-5` | `iSV57T` `ALM+` plug pin 5, and the external 5 V common ground |
+| `CN10-5` | Reel 1 Motor drive plug pin 5, and the external 5 V common ground |
+| `CN9-12` | Reel 2 Motor `ALM-` plug pin 6 |
 | `CN8-11` | 3-wire `UART4` panel-link ground (`CN8-13` is also GND on UM1974 Table 19; the wire in use is pin 11) |
 | `CN7-8` | Encoder 1 bench-test ground |
+
+### Reel assignment
+
+Facing the machine: **Reel 1 Motor** is the feed reel on the left. **Reel 2 Motor** is the take-up reel on the right. Forward motion moves film from Reel 1 to Reel 2. The existing single-drive wiring on `CN10` is Reel 1 Motor. Reel 2 Motor uses the `CN9` pins in the live table below.
+
+A-wind means that reel turns counterclockwise as seen from the front during forward motion. B-wind means clockwise. Reverse and rewind flip both reels. Default is A/A. `REEL1_DIR_CCW_LEVEL` and `REEL2_DIR_CCW_LEVEL` in `motor-767/Core/Inc/reel_config.h` record which DIR level produces counterclockwise; the owner measures each once by jogging that reel slowly.
 
 ### Live verified bench wiring
 
@@ -69,10 +78,14 @@ Zio pin checked against UM1974 Rev 11 Table 19 and `motor-767/` (`motor-767.ioc`
 
 | Zio Pin | MCU Pin | Peripheral / Mode | Connected To | Wire / Notes | Status |
 |---|---|---|---|---|---|
-| `CN10-4` | `PE9` (`FT`) | `TIM1_CH1` AF1, open-drain, no pull. Firmware name `PUL-` (STEP). | `iSV57T-180S` `PUL-` | Sinks only. Anode `PUL+` is the `CN8-9` WAGO 5 V. `main.h` also calls this J1-13. | Live |
-| `CN10-2` | `PF13` (`FT`) | GPIO output, open-drain, no pull. Firmware name `DIR-`. | `iSV57T-180S` `DIR-` | Sinks only. Anode `DIR+` is the same `CN8-9` WAGO 5 V. Forward releases the pin; reverse sinks it. `main.h` also calls this J1-15. | Live |
-| `CN10-8` | `PF14` (`FT`) | GPIO input, pull-up. | `iSV57T-180S` `ALM-`, drive plug pin 6 | Low while healthy, high on a latched fault. Firmware treats high as fault. CubeMX label and the `main.h` comment still say `ALM+`; the bench wire is plug pin 6 (`ALM-`). `main.h` also calls this J1-18. | Live |
-| `CN10-5` | GND | Ground | `iSV57T-180S` `ALM+`, drive plug pin 5, and signal ground | Inner-row GND. Also the external 5 V common ground when that supply is used. | Live |
+| `CN10-4` | `PE9` (`FT`) | `TIM1_CH1` AF1, open-drain, no pull. Firmware name `PUL-` (STEP). | Reel 1 Motor `iSV57T-180S` `PUL-` | Feed reel, left, facing the machine. Sinks only. Anode `PUL+` is the `CN8-9` WAGO 5 V. `main.h` also calls this J1-13. | Live |
+| `CN10-2` | `PF13` (`FT`) | GPIO output, open-drain, no pull. Firmware name `DIR-`. | Reel 1 Motor `iSV57T-180S` `DIR-` | Sinks only. Anode `DIR+` is the same `CN8-9` WAGO 5 V. DIR level for counterclockwise is `REEL1_DIR_CCW_LEVEL` in `motor-767/Core/Inc/reel_config.h`. `main.h` also calls this J1-15. | Live |
+| `CN10-8` | `PF14` (`FT`) | GPIO input, pull-up. | Reel 1 Motor alarm, drive plug pin 6 | Low while healthy, high on a latched fault. Firmware treats high as fault (`alm1`). Earlier notes called the CubeMX label `ALM+` while this bench wire is plug pin 6. `main.h` also calls this J1-18. | Live |
+| `CN10-5` | GND | Ground | Reel 1 Motor drive plug pin 5, and signal ground | Inner-row GND. Also the external 5 V common ground when that supply is used. | Live |
+| `CN9-28` | `PF9` (`FT`) | `TIM14_CH1` AF9, open-drain, no pull. Firmware name Reel 2 `PUL-`. | Reel 2 Motor `iSV57T-180S` `PUL-` | Take-up reel, right, facing the machine. UM1974 Rev 11 Table 19: `CN9-28` is D63 / `PF9`. DS11532 Table 11: `PF9` is `FT`. DS11532 Table 13: `PF9` AF9 is `TIM14_CH1`. Same open-drain, no-pull, very-high-speed setup as Reel 1 `PE9`. Sinks only. `PUL+` is on the external +5 V. | Live |
+| `CN9-22` | `PE3` (`FT`) | GPIO output, open-drain, no pull. Firmware name Reel 2 `DIR-`. | Reel 2 Motor `iSV57T-180S` `DIR-` | UM1974 Table 19: `CN9-22` is D60 / `PE3`. DS11532 Table 11: `PE3` is `FT`. `PE3` has no timer channel (DS11532 Table 13). Same open-drain GPIO as Reel 1 `PF13`. `DIR+` is on the external +5 V. DIR level for counterclockwise is `REEL2_DIR_CCW_LEVEL`. | Live |
+| `CN9-16` | `PE4` (`FT`) | GPIO input, pull-up. Firmware name Reel 2 `ALM+`. | Reel 2 Motor `ALM+`, drive plug pin 5 | UM1974 Table 19: `CN9-16` is D57 / `PE4`. High = alarm (`alm2`). Either reel alarm hard-stops both reels. | Live |
+| `CN9-12` | GND | Ground | Reel 2 Motor `ALM-`, drive plug pin 6 | UM1974 Table 19: `CN9-12` is GND. | Live |
 | `CN8-9` | `+5V` | 5 V output from the Nucleo | WAGO splitter → `PUL+`, `DIR+`, and Encoder 1 `+5V` (single-encoder bench only) | Occupied. About 20 mA for the optos plus ≤150 mA for one encoder. See the 3-encoder rule before adding encoders. | Live, occupied |
 | `CN8-6` | `PC10` (`FT`) | `UART4_TX` AF8, 115200 8N1, 3.3 V | Panel `PC11` RX (`USART3` on the U575) | TX and RX are crossed. Pull-up in `HAL_UART_MspInit`. | Live |
 | `CN8-8` | `PC11` (`FT`) | `UART4_RX` AF8, 115200 8N1, 3.3 V | Panel `PC10` TX (`USART3` on the U575) | Crossed with the row above. | Live |
@@ -219,7 +232,7 @@ Until that PR, treat every `TBD (verify)` cell as unassigned at the connector ev
 
 ## Sources
 
-- `motor-767/motor-767.ioc`, `motor-767/Core/Inc/main.h`, `motor-767/Core/Src/main.c`, `motor-767/Core/Src/stm32f7xx_hal_msp.c`, `motor-767/README.md`
+- `motor-767/motor-767.ioc`, `motor-767/Core/Inc/main.h`, `motor-767/Core/Inc/reel_config.h`, `motor-767/Core/Src/main.c`, `motor-767/Core/Src/stm32f7xx_hal_msp.c`, `motor-767/README.md`
 - `panel/STM32U575ZI_NUCLEO_RVA35HI.ioc`, `panel/Core/Inc/main.h`, `panel/Core/Inc/input_link.h`, `panel/Core/Src/input_link.c`, `panel/Core/Src/machine_link.c`, `panel/readme.md`
 - `common/link_protocol.h`, root `README.md`
 - UM1974 Rev 11: Table 6, Table 11, Table 12, Table 19, §7.4.1, §7.15

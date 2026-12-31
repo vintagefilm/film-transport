@@ -1,6 +1,7 @@
 #include "console.h"
 #include "encoder_quad.h"
 #include "main.h"
+#include "panel_motor.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +23,9 @@ static uint8_t stream_sel; /* 0 = all, 1..3 = one encoder */
 static uint8_t stream_drop;
 static uint32_t stream_last_ms;
 static uint8_t tx_buf[192];
+static panel_motor_t *bound_motor;
+
+static void console_wind(char *arg);
 
 static void console_write(const char *text, uint16_t len)
 {
@@ -64,6 +68,8 @@ static void console_help(void)
       "  enc stop             stop the live print\r\n"
       "  enc zero             zero all three encoders\r\n"
       "  enc zero 1|2|3       zero one encoder\r\n"
+      "  wind                 print feed/take-up A or B\r\n"
+      "  wind A A             set feed and take-up wind, stopped only\r\n"
       "While streaming, any key stops the live print.\r\n"
       "ENC1 (gate) is the Gate Counter Encoder. ENC2 (dancer1) and\r\n"
       "ENC3 (dancer2) are the dancer encoders. One shaft turn is\r\n"
@@ -181,6 +187,11 @@ static void console_exec(char *cmd)
     return;
   }
 
+  if (token_eq(cmd, "wind")) {
+    console_wind(arg);
+    return;
+  }
+
   if (!token_eq(cmd, "enc")) {
     console_puts("unknown command. type help\r\n");
     return;
@@ -264,6 +275,84 @@ void console_rx_isr(void)
   console_rx_rearm();
 }
 
+void console_bind_motor(panel_motor_t *motor)
+{
+  bound_motor = motor;
+}
+
+static uint8_t parse_wind_token(const char *text, uint8_t *wind)
+{
+  if (text == 0 || wind == 0) {
+    return 0u;
+  }
+  if ((text[0] == 'A' || text[0] == 'a') && text[1] == '\0') {
+    *wind = LINK_WIND_A;
+    return 1u;
+  }
+  if ((text[0] == 'B' || text[0] == 'b') && text[1] == '\0') {
+    *wind = LINK_WIND_B;
+    return 1u;
+  }
+  return 0u;
+}
+
+static void console_wind(char *arg)
+{
+  char *feed_txt;
+  char *take_txt;
+  uint8_t feed;
+  uint8_t take;
+  char reply[48];
+  int n;
+
+  if (bound_motor == 0) {
+    console_puts("wind unavailable\r\n");
+    return;
+  }
+  if (arg == 0 || *arg == '\0') {
+    n = snprintf(reply, sizeof reply, "wind=%s alm1=%u alm2=%u\r\n",
+                 panel_motor_wind_text(bound_motor),
+                 (unsigned)bound_motor->alarm1,
+                 (unsigned)bound_motor->alarm2);
+    if (n > 0) {
+      console_write(reply, (uint16_t)n);
+    }
+    return;
+  }
+
+  split_arg(arg, &feed_txt, &take_txt);
+  if (*take_txt == '\0' && feed_txt[2] == '\0' && feed_txt[1] != '\0') {
+    char feed_one[2];
+    char take_one[2];
+    feed_one[0] = feed_txt[0];
+    feed_one[1] = '\0';
+    take_one[0] = feed_txt[1];
+    take_one[1] = '\0';
+    if (!parse_wind_token(feed_one, &feed) || !parse_wind_token(take_one, &take)) {
+      console_puts("usage: wind | wind A A | wind A B\r\n");
+      return;
+    }
+  } else if (!parse_wind_token(feed_txt, &feed) ||
+             !parse_wind_token(take_txt, &take)) {
+    console_puts("usage: wind | wind A A | wind A B\r\n");
+    return;
+  }
+
+  if (!panel_motor_request_wind(bound_motor, 0u, feed, take, 0u)) {
+    if (bound_motor->wind_ack_reason == LINK_WIND_MOVING) {
+      console_puts("wind refused: transport moving\r\n");
+    } else {
+      console_puts("wind refused: bad value\r\n");
+    }
+    return;
+  }
+  n = snprintf(reply, sizeof reply, "wind ok %s\r\n",
+               panel_motor_wind_text(bound_motor));
+  if (n > 0) {
+    console_write(reply, (uint16_t)n);
+  }
+}
+
 void console_init(void)
 {
   rx_head = 0u;
@@ -273,7 +362,7 @@ void console_init(void)
   stream_sel = 0u;
   stream_drop = 0u;
   console_rx_rearm();
-  console_puts("console: help | enc | enc stream | enc stop | enc zero\r\n");
+  console_puts("console: help | enc | wind | enc stream | enc stop | enc zero\r\n");
 }
 
 uint8_t console_streaming(void)

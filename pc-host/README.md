@@ -13,7 +13,7 @@ their contracts:
 
 | Source | What the host copies |
 |---|---|
-| `motor-767/Core/Src/motor_hw.c` `motor_hw_log` | The 4 Hz status line (`LINK`/`WAIT`, transport, `dir`, `hz`, `rpm`, `frame`, `tension`, `lamp`, `alm`, `fault`, `drop`, `err`) |
+| `motor-767/Core/Src/motor_hw.c` `motor_hw_log` | The 4 Hz status line (`LINK`/`WAIT`, transport, `dir`, `hz`, `rpm`, `frame`, `tension`, `lamp`, `alm`, `fault`, `drop`, `err`, `wind`, `alm1`, `alm2`) |
 | `motor-767/Core/Src/console.c` | USART3 bench commands: `help`, `?`, `enc`, `enc 1\|2\|3`, `enc stream` / `enc watch`, `enc stop`, `enc zero` |
 | `common/link_protocol.h` | v1 binary frames: `0xA5`, CRC-8 poly `0x07` init 0, little-endian. Types `0x10` `0x11` `0x12` `0x80` |
 
@@ -69,7 +69,7 @@ ENC3 Take-Up / Dancer 2 as counts, revolutions (`pos / 10000`), and rpm.
 **Zero** sends `enc zero 1|2|3`; **Zero All** sends `enc zero`. The card
 does not start `enc stream`, because the F767 treats the next key as
 "stop streaming" and drops the rest of that line. The 4 Hz `LINK` line is
-shown in the card's status strip. Connect prefers `COM3`. `COM5` is the
+shown in the card's status strip, including `wind`, `alm1` and `alm2`. Connect prefers `COM3`. `COM5` is the
 U575 panel port and is not opened from this card. Close PuTTY first if
 the port is busy.
 
@@ -83,6 +83,11 @@ The command line under the readouts is the USART3 console, not the
 transport bar. `help` and `enc` behave like `console.c`. Typing `play`
 there answers `unknown command`, on the mock and on the real board.
 Use the painted transport buttons for Play / Rev / Step / Zero.
+
+The U575 card has **Feed: A-wind / B-wind** and **Take-up: A-wind / B-wind**.
+They follow the firmware status, grey out while the transport is moving,
+and are stored in the app config. On every connect the host sends
+`wind <feed> <takeup>` to the Nucleo. The mock accepts the same command.
 
 ### Blackfly S, when the SDK is installed
 

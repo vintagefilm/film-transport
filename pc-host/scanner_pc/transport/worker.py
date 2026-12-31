@@ -47,11 +47,14 @@ class NucleoWorker(QThread):
         self._can_last = 0.0
         self._pending_can: tuple[str, float, float] | None = None
 
-    def open_mock(self) -> None:
-        self._queue.put(("open", "mock", "", NUCLEO_BAUD))
+    def open_mock(self, feed_wind: str = "A", takeup_wind: str = "A") -> None:
+        self._queue.put(("open", "mock", "", NUCLEO_BAUD, feed_wind, takeup_wind))
 
-    def open_serial(self, port: str, baud: int = NUCLEO_BAUD) -> None:
-        self._queue.put(("open", "serial", port, baud))
+    def open_serial(self, port: str, baud: int = NUCLEO_BAUD, feed_wind: str = "A", takeup_wind: str = "A") -> None:
+        self._queue.put(("open", "serial", port, baud, feed_wind, takeup_wind))
+
+    def set_wind(self, feed: str, takeup: str) -> None:
+        self._queue.put(("wind", feed, takeup))
 
     def close_backend(self) -> None:
         self._queue.put(("close",))
@@ -139,8 +142,10 @@ class NucleoWorker(QThread):
             self.notice.emit("Nucleo disconnected.")
             return
         if op == "open":
-            _, kind, port, baud = item
-            self._open(kind, port, baud)
+            feed_wind = item[4] if len(item) > 4 else "A"
+            takeup_wind = item[5] if len(item) > 5 else "A"
+            _, kind, port, baud = item[:4]
+            self._open(kind, port, baud, feed_wind, takeup_wind)
             return
         if op == "command":
             self._command(item[1])
@@ -156,8 +161,11 @@ class NucleoWorker(QThread):
             return
         if op == "can":
             self._queue_can(item[1], item[2], item[3])
+            return
+        if op == "wind":
+            self._wind(item[1], item[2])
 
-    def _open(self, kind: str, port: str, baud: int) -> None:
+    def _open(self, kind: str, port: str, baud: int, feed_wind: str = "A", takeup_wind: str = "A") -> None:
         self._close_silent()
         try:
             if kind == "mock":
@@ -187,6 +195,15 @@ class NucleoWorker(QThread):
                 f"Connected to {port} at {baud} 8N1. "
                 "Status and enc commands are live. Transport buttons are not sent."
             )
+        setter = getattr(backend, "set_wind", None)
+        if callable(setter):
+            try:
+                ack = setter(feed_wind, takeup_wind)
+                self.log_line.emit("info", ack.message)
+                if not ack.applied:
+                    self.notice.emit(ack.message)
+            except TransportError as exc:
+                self.failed.emit(str(exc))
         # Pull the boot banner and the first status line without waiting a tick.
         try:
             self._emit_lines(backend.poll())
@@ -221,6 +238,28 @@ class NucleoWorker(QThread):
         self.log_line.emit("info", ack.message)
         status = backend.status()
         if status is not None and ack.applied:
+            self.status_received.emit(status)
+        self._emit_panel(backend)
+
+    def _wind(self, feed: str, takeup: str) -> None:
+        backend = self._backend
+        if backend is None or not backend.connected:
+            self.failed.emit("Connect the Nucleo before changing wind.")
+            return
+        setter = getattr(backend, "set_wind", None)
+        if setter is None:
+            self.failed.emit("This Nucleo backend has no wind command.")
+            return
+        try:
+            ack = setter(feed, takeup)
+        except TransportError as exc:
+            self.failed.emit(str(exc))
+            return
+        self.log_line.emit("info", ack.message)
+        if not ack.applied:
+            self.notice.emit(ack.message)
+        status = backend.status()
+        if status is not None:
             self.status_received.emit(status)
         self._emit_panel(backend)
 

@@ -13,6 +13,8 @@ def test_round_trip_and_defaults(tmp_path, monkeypatch):
     assert cfg.nucleo_baud == 115200
     assert cfg.camera_backend == "auto"
     assert cfg.exposure_us == 8000
+    assert cfg.feed_wind == "A"
+    assert cfg.takeup_wind == "A"
 
     cfg.window_x = 40
     cfg.window_y = 50
@@ -25,6 +27,8 @@ def test_round_trip_and_defaults(tmp_path, monkeypatch):
     cfg.gain_db = 2.5
     cfg.trigger_mode = "hardware_line0"
     cfg.fit_mode = "one_to_one"
+    cfg.feed_wind = "B"
+    cfg.takeup_wind = "A"
     cfg.save()
 
     raw = json.loads(config_path().read_text(encoding="utf-8"))
@@ -39,6 +43,8 @@ def test_round_trip_and_defaults(tmp_path, monkeypatch):
     assert loaded.trigger_mode == "hardware_line0"
     assert loaded.fit_mode == "one_to_one"
     assert loaded.nucleo_backend == "serial"
+    assert loaded.feed_wind == "B"
+    assert loaded.takeup_wind == "A"
 
 
 def test_corrupt_file_falls_back_to_defaults(tmp_path, monkeypatch):

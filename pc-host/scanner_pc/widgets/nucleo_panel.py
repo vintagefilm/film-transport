@@ -34,6 +34,9 @@ _FIELDS = (
     ("tension", "Tension"),
     ("lamp", "Lamp"),
     ("alarm", "Alarm"),
+    ("alm1", "ALM1"),
+    ("alm2", "ALM2"),
+    ("wind", "Wind"),
     ("fault", "Fault"),
     ("drop", "Drop"),
     ("err", "Err"),
@@ -238,6 +241,9 @@ class NucleoPanel(QFrame):
             "tension": str(status.tension),
             "lamp": str(status.lamp),
             "alarm": str(status.alarm),
+            "alm1": str(status.alm1),
+            "alm2": str(status.alm2),
+            "wind": status.wind,
             "fault": str(status.fault),
             "drop": "—" if status.drop is None else str(status.drop),
             "err": "—" if status.err is None else str(status.err),
@@ -248,6 +254,8 @@ class NucleoPanel(QFrame):
             "tension": "good" if status.tension else "warn",
             "lamp": "warn" if status.lamp else "idle",
             "alarm": "bad" if status.alarm else "idle",
+            "alm1": "bad" if status.alm1 else "idle",
+            "alm2": "bad" if status.alm2 else "idle",
             "fault": "bad" if status.fault else "idle",
         }
         for key, text in values.items():

@@ -190,10 +190,12 @@ class MainWindow(QMainWindow):
         )
 
     def _connect_nucleo(self, kind: str, port: str) -> None:
+        feed = self._cfg.feed_wind
+        takeup = self._cfg.takeup_wind
         if kind == "serial":
-            self._nucleo.open_serial(port or NUCLEO_PORT)
+            self._nucleo.open_serial(port or NUCLEO_PORT, feed_wind=feed, takeup_wind=takeup)
         else:
-            self._nucleo.open_mock()
+            self._nucleo.open_mock(feed_wind=feed, takeup_wind=takeup)
 
     def _on_nucleo_backend(self, kind: str) -> None:
         if kind == "serial":
@@ -218,6 +220,9 @@ class MainWindow(QMainWindow):
         if self._closing:
             return
         self._nucleo_panel.set_status(status)
+        if status.wind in ("AA", "AB", "BA", "BB"):
+            self._cfg.feed_wind = status.wind[0]
+            self._cfg.takeup_wind = status.wind[1]
         if self._nucleo_panel.backend_kind() == "serial":
             self._transport.set_snapshot(_serial_snapshot(status))
         if self._camera_panel.trigger_mode() != "hardware_line0":
@@ -229,6 +234,18 @@ class MainWindow(QMainWindow):
         self._camera.pulse_trigger()
 
     def _on_panel_action(self, action: str, value) -> None:
+        if action in ("feed_wind", "takeup_wind"):
+            feed = self._cfg.feed_wind
+            takeup = self._cfg.takeup_wind
+            if action == "feed_wind":
+                feed = "B" if feed == "A" else "A"
+            else:
+                takeup = "B" if takeup == "A" else "A"
+            self._cfg.feed_wind = feed
+            self._cfg.takeup_wind = takeup
+            self._nucleo.set_wind(feed, takeup)
+            self._save_config()
+            return
         number = int(value) if isinstance(value, int) else None
         self._nucleo.panel_action(action, number)
 
@@ -272,7 +289,9 @@ class MainWindow(QMainWindow):
             ports = []
         self._nucleo_panel.set_ports(ports, port)
         self._encoders.set_ports(ports)
-        self._nucleo.open_serial(port)
+        self._nucleo.open_serial(
+            port, feed_wind=self._cfg.feed_wind, takeup_wind=self._cfg.takeup_wind
+        )
 
     def _on_nucleo_failed(self, text: str) -> None:
         self._nucleo_panel.set_notice(text, "error")
@@ -360,6 +379,8 @@ class MainWindow(QMainWindow):
         cfg.fit_mode = self._viewport.fit_mode
         cfg.nucleo_backend = self._nucleo_panel.backend_kind()
         cfg.nucleo_port = self._nucleo_panel.selected_port() or NUCLEO_PORT
+        cfg.feed_wind = self._cfg.feed_wind
+        cfg.takeup_wind = self._cfg.takeup_wind
         try:
             cfg.save()
         except OSError:
@@ -386,6 +407,10 @@ def _serial_snapshot(status: ScannerStatus) -> PanelSnapshot:
         rpm=status.rpm,
         direction=status.direction,
         alarm=status.alarm,
+        alm1=status.alm1,
+        alm2=status.alm2,
+        feed_wind=status.wind[0] if status.wind else "A",
+        takeup_wind=status.wind[1] if len(status.wind) > 1 else "A",
         fault=status.fault,
         drop=status.drop,
         err=status.err,

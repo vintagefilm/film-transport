@@ -163,6 +163,10 @@ class PanelSnapshot:
     rpm: float = 0.0
     direction: str = "FWD"
     alarm: int = 0
+    alm1: int = 0
+    alm2: int = 0
+    feed_wind: str = "A"
+    takeup_wind: str = "A"
     fault: int = 0
     drop: int | None = None
     err: int | None = None

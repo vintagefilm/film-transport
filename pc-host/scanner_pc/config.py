@@ -26,6 +26,8 @@ class AppConfig:
     nucleo_backend: str = "mock"  # mock | serial
     nucleo_port: str = NUCLEO_PORT
     nucleo_baud: int = NUCLEO_BAUD
+    feed_wind: str = "A"
+    takeup_wind: str = "A"
 
     @classmethod
     def load(cls) -> "AppConfig":
@@ -68,6 +70,8 @@ class AppConfig:
         cfg.trigger_mode = _one_of(cfg.trigger_mode, ("free_run", "hardware_line0"), "free_run")
         cfg.fit_mode = _one_of(cfg.fit_mode, ("fit", "one_to_one"), "fit")
         cfg.nucleo_backend = _one_of(cfg.nucleo_backend, ("mock", "serial"), "mock")
+        cfg.feed_wind = _one_of(cfg.feed_wind.upper(), ("A", "B"), "A")
+        cfg.takeup_wind = _one_of(cfg.takeup_wind.upper(), ("A", "B"), "A")
         cfg.exposure_us = max(100, min(50_000, cfg.exposure_us))
         cfg.gain_db = max(0.0, min(24.0, cfg.gain_db))
         cfg.window_w = max(960, min(4000, cfg.window_w))

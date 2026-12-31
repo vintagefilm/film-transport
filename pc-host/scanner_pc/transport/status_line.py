@@ -34,6 +34,9 @@ _STATUS_RE = re.compile(
     rf"fault=\s*(?P<fault>\d+)"
     rf"(?:\s+drop=\s*(?P<drop>\d+))?"
     rf"(?:\s+err=\s*(?P<err>\d+))?"
+    rf"(?:\s+wind=(?P<wind>AA|AB|BA|BB))?"
+    rf"(?:\s+alm1=\s*(?P<alm1>\d+))?"
+    rf"(?:\s+alm2=\s*(?P<alm2>\d+))?"
     rf"\s*$"
 )
 
@@ -62,6 +65,9 @@ class ScannerStatus:
     fault: int
     drop: int | None = None
     err: int | None = None
+    wind: str = "AA"
+    alm1: int = 0
+    alm2: int = 0
     raw: str = ""
 
     @property
@@ -106,6 +112,10 @@ def parse_status_line(text: str) -> ScannerStatus | None:
         return None
     drop = match.group("drop")
     err = match.group("err")
+    alarm = int(match.group("alarm"))
+    alm1 = match.group("alm1")
+    alm2 = match.group("alm2")
+    wind = match.group("wind") or "AA"
     return ScannerStatus(
         link=match.group("link"),
         transport=match.group("transport"),
@@ -115,10 +125,13 @@ def parse_status_line(text: str) -> ScannerStatus | None:
         frame=int(match.group("frame")),
         tension=int(match.group("tension")),
         lamp=int(match.group("lamp")),
-        alarm=int(match.group("alarm")),
+        alarm=alarm,
         fault=int(match.group("fault")),
         drop=int(drop) if drop is not None else None,
         err=int(err) if err is not None else None,
+        wind=wind,
+        alm1=int(alm1) if alm1 is not None else alarm,
+        alm2=int(alm2) if alm2 is not None else 0,
         raw=text.strip(),
     )
 
@@ -153,6 +166,9 @@ def format_status_line(
     fault: int,
     drop: int = 0,
     err: int = 0,
+    wind: str = "AA",
+    alm1: int | None = None,
+    alm2: int = 0,
 ) -> str:
     """Reproduce ``motor_hw_log``'s ``snprintf``, including padding.
 
@@ -165,7 +181,8 @@ def format_status_line(
         f"{link:<4} {transport:<8} dir={direction} hz={hz:5d} "
         f"rpm={whole:3d}.{frac:02d} frame={frame} "
         f"tension={tension} lamp={lamp} alm={alarm} fault={fault} "
-        f"drop={drop} err={err}\r\n"
+        f"drop={drop} err={err} wind={wind} "
+        f"alm1={alarm if alm1 is None else alm1} alm2={alm2}\r\n"
     )
 
 

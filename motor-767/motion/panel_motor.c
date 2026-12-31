@@ -46,6 +46,8 @@ void panel_motor_init(panel_motor_t *m)
   link_parser_init(&m->parser);
   m->fps_set = LINK_FPS_DEFAULT;
   m->dir = MOTOR_DIR_FWD;
+  m->feed_wind = LINK_WIND_A;
+  m->takeup_wind = LINK_WIND_A;
   m->phase = MOTOR_PHASE_STOPPED;
   m->transport = LINK_TRANSPORT_STOP;
   m->committed_transport = LINK_TRANSPORT_STOP;
@@ -222,7 +224,49 @@ void panel_motor_rx_byte(panel_motor_t *m, uint8_t byte)
     if (link_decode_counter_reset(&frame, &seq) == 0) {
       apply_reset(m, seq);
     }
+  } else if (frame.type == LINK_WIND && frame.len >= 3u) {
+    (void)panel_motor_request_wind(m, frame.payload[0], frame.payload[1],
+                                   frame.payload[2], 1u);
   }
+}
+
+uint8_t panel_motor_request_wind(panel_motor_t *m, uint8_t seq,
+                                 uint8_t feed_wind, uint8_t takeup_wind,
+                                 uint8_t from_link)
+{
+  uint8_t reason = LINK_WIND_OK;
+  uint8_t accepted = 0u;
+
+  if (feed_wind > LINK_WIND_B || takeup_wind > LINK_WIND_B) {
+    reason = LINK_WIND_BAD;
+  } else if (shaft_busy(m) || m->step_hz > 0u ||
+             m->phase != MOTOR_PHASE_STOPPED) {
+    reason = LINK_WIND_MOVING;
+    m->wind_refuse = 1u;
+  } else {
+    m->feed_wind = feed_wind;
+    m->takeup_wind = takeup_wind;
+    m->wind_refuse = 0u;
+    accepted = 1u;
+  }
+
+  m->wind_ack_seq = seq;
+  m->wind_ack_accepted = accepted;
+  m->wind_ack_reason = reason;
+  if (from_link) {
+    m->wind_ack_due = 1u;
+  }
+  return accepted;
+}
+
+const char *panel_motor_wind_text(const panel_motor_t *m)
+{
+  static char text[3];
+
+  text[0] = (m->feed_wind == LINK_WIND_B) ? 'B' : 'A';
+  text[1] = (m->takeup_wind == LINK_WIND_B) ? 'B' : 'A';
+  text[2] = '\0';
+  return text;
 }
 
 static void hard_stop(panel_motor_t *m)
@@ -641,8 +685,16 @@ static void publish(panel_motor_t *m)
 
 void panel_motor_tick(panel_motor_t *m, uint8_t button_down, uint8_t alarm_high)
 {
+  panel_motor_tick_alarms(m, button_down, alarm_high, 0u);
+}
+
+void panel_motor_tick_alarms(panel_motor_t *m, uint8_t button_down,
+                             uint8_t alarm1_high, uint8_t alarm2_high)
+{
   m->time_ms++;
-  m->alarm = alarm_high ? 1u : 0u;
+  m->alarm1 = alarm1_high ? 1u : 0u;
+  m->alarm2 = alarm2_high ? 1u : 0u;
+  m->alarm = (m->alarm1 || m->alarm2) ? 1u : 0u;
   if (m->alarm) {
     hard_stop(m);
   }
@@ -672,7 +724,7 @@ void panel_motor_tick(panel_motor_t *m, uint8_t button_down, uint8_t alarm_high)
 
 uint8_t panel_motor_encode_telemetry(const panel_motor_t *m, uint8_t *dst, uint8_t dst_cap)
 {
-  uint8_t p[11];
+  uint8_t p[16];
   uint32_t frame_u;
 
   frame_u = (uint32_t)m->frame;
@@ -687,5 +739,22 @@ uint8_t panel_motor_encode_telemetry(const panel_motor_t *m, uint8_t *dst, uint8
   p[8] = (uint8_t)m->fps_x100;
   p[9] = (uint8_t)(m->fps_x100 >> 8);
   p[10] = m->panel_rx;
-  return link_frame_encode(LINK_TELEMETRY, p, 11u, dst, dst_cap);
+  p[11] = m->feed_wind;
+  p[12] = m->takeup_wind;
+  p[13] = m->alarm1;
+  p[14] = m->alarm2;
+  p[15] = m->wind_refuse;
+  return link_frame_encode(LINK_TELEMETRY, p, 16u, dst, dst_cap);
+}
+
+uint8_t panel_motor_encode_wind_ack(const panel_motor_t *m, uint8_t *dst, uint8_t dst_cap)
+{
+  uint8_t p[5];
+
+  p[0] = m->wind_ack_seq;
+  p[1] = m->wind_ack_accepted;
+  p[2] = m->feed_wind;
+  p[3] = m->takeup_wind;
+  p[4] = m->wind_ack_reason;
+  return link_frame_encode(LINK_WIND_ACK, p, 5u, dst, dst_cap);
 }

@@ -192,6 +192,19 @@ class PanelDeck(QFrame):
         self._notice.setObjectName("TransportNotice")
         self._notice.setWordWrap(True)
 
+        wind_row = QHBoxLayout()
+        wind_row.setSpacing(6)
+        self._feed_wind = QPushButton("Feed: A-wind")
+        self._feed_wind.setObjectName("FeedWind")
+        self._feed_wind.setFixedHeight(28)
+        self._takeup_wind = QPushButton("Take-up: A-wind")
+        self._takeup_wind.setObjectName("TakeupWind")
+        self._takeup_wind.setFixedHeight(28)
+        self._feed_wind.clicked.connect(lambda: self.action.emit("feed_wind", None))
+        self._takeup_wind.clicked.connect(lambda: self.action.emit("takeup_wind", None))
+        wind_row.addWidget(self._feed_wind, 1)
+        wind_row.addWidget(self._takeup_wind, 1)
+
         readout = QFrame()
         readout.setObjectName("PanelReadout")
         readout_layout = QVBoxLayout(readout)
@@ -210,6 +223,7 @@ class PanelDeck(QFrame):
         layout.addWidget(readout)
         layout.addLayout(transport)
         layout.addLayout(keys)
+        layout.addLayout(wind_row)
         layout.addWidget(self._strip)
         layout.addWidget(self._notice)
         self.set_link_mode("offline", "")
@@ -270,8 +284,15 @@ class PanelDeck(QFrame):
         err = "—" if snap.err is None else str(snap.err)
         self._strip.setText(
             f"Hz {snap.hz}   RPM {snap.rpm:.2f}   dir {snap.direction}   "
-            f"alm {snap.alarm}   fault {snap.fault}   drop {drop}   err {err}"
+            f"alm {snap.alarm}   alm1 {snap.alm1}   alm2 {snap.alm2}   "
+            f"fault {snap.fault}   drop {drop}   err {err}"
         )
+        self._feed_wind.setText(f"Feed: {snap.feed_wind}-wind")
+        self._takeup_wind.setText(f"Take-up: {snap.takeup_wind}-wind")
+        moving = snap.hz > 0 or snap.transport not in ("STOP", "PAUSE")
+        wind_ok = self._mode in ("mock", "serial") and not moving
+        self._feed_wind.setEnabled(wind_ok)
+        self._takeup_wind.setEnabled(wind_ok)
         self._paint_buttons(snap)
 
     def set_link_mode(self, mode: str, port: str) -> None:
@@ -284,6 +305,9 @@ class PanelDeck(QFrame):
         self._fps.setEnabled(enabled)
         self._tension.setEnabled(enabled)
         self._lamp.setEnabled(enabled)
+        moving = self._snap.hz > 0 or self._snap.transport not in ("STOP", "PAUSE")
+        self._feed_wind.setEnabled(enabled and not moving)
+        self._takeup_wind.setEnabled(enabled and not moving)
         if mode == "mock":
             text = "Mock panel. Keys follow the U575 rules."
         elif mode == "serial":

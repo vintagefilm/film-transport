@@ -34,6 +34,13 @@ def test_panel_deck_warns_that_live_com3_is_not_phase_2(qapp):
 
     deck.set_link_mode("mock", "MOCK")
     assert "u575" in deck.notice_text().lower() or "mock" in deck.notice_text().lower()
+    feed = deck.findChild(QPushButton, "FeedWind")
+    takeup = deck.findChild(QPushButton, "TakeupWind")
+    assert feed is not None and takeup is not None
+    assert feed.isEnabled()
+    seen.clear()
+    feed.click()
+    assert seen == ["feed_wind"]
 
 
 def test_window_shows_mock_video_and_play_moves_the_frame_counter(qapp, tmp_path, monkeypatch):

@@ -92,6 +92,15 @@ typedef struct {
 
   uint8_t fault_latched;
   uint8_t alarm;
+  uint8_t alarm1;
+  uint8_t alarm2;
+  uint8_t feed_wind;
+  uint8_t takeup_wind;
+  uint8_t wind_refuse;
+  uint8_t wind_ack_due;
+  uint8_t wind_ack_seq;
+  uint8_t wind_ack_accepted;
+  uint8_t wind_ack_reason;
 
   motor_phase_t phase;
   motor_dir_t dir;
@@ -123,6 +132,16 @@ void panel_motor_rx_reset(panel_motor_t *m);
 
 /* One millisecond. button_down and alarm_high are raw levels (1 = true). */
 void panel_motor_tick(panel_motor_t *m, uint8_t button_down, uint8_t alarm_high);
+void panel_motor_tick_alarms(panel_motor_t *m, uint8_t button_down,
+                             uint8_t alarm1_high, uint8_t alarm2_high);
+
+/* 1 accepted, 0 refused. seq is echoed on the UART4 WIND_ACK.
+ * from_link 1 queues that ACK; console requests leave wind_ack_due clear. */
+uint8_t panel_motor_request_wind(panel_motor_t *m, uint8_t seq,
+                                 uint8_t feed_wind, uint8_t takeup_wind,
+                                 uint8_t from_link);
+uint8_t panel_motor_encode_wind_ack(const panel_motor_t *m, uint8_t *dst, uint8_t dst_cap);
+const char *panel_motor_wind_text(const panel_motor_t *m);
 
 /* Board only. pos is the signed TIM1 pulse count, step_pulses is the
  * count for the current STEP, and step_done is 1 once that STEP hit

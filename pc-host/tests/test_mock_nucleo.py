@@ -148,3 +148,30 @@ def test_command_longer_than_the_line_buffer_is_refused():
         nucleo.send_command("e" * 40)
     # 39 characters is the last one the firmware stores.
     nucleo.send_command("e" * 39)
+
+
+def test_wind_defaults_and_refuses_while_moving():
+    nucleo = MockNucleoBackend()
+    nucleo.connect()
+    nucleo.poll(0.0)
+    assert nucleo.status().wind == "AA"
+    ack = nucleo.set_wind("B", "A")
+    assert ack.applied is True
+    assert nucleo.status().wind == "BA"
+    nucleo.panel_action("tension")
+    nucleo.poll(1.1)
+    nucleo.poll(2.2)
+    play = nucleo.panel_action("play")
+    assert play.applied is True
+    assert nucleo.status().hz > 0
+    refused = nucleo.set_wind("A", "A")
+    assert refused.applied is False
+    assert "moving" in refused.message
+    assert nucleo.status().wind == "BA"
+    nucleo.panel_action("play")
+    accepted = nucleo.set_wind("A", "B")
+    assert accepted.applied is True
+    assert nucleo.status().wind == "AB"
+    nucleo.set_alarms(0, 1)
+    assert nucleo.status().alm2 == 1
+    assert nucleo.status().alarm == 1

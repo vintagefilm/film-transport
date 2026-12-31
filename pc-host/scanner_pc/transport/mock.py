@@ -46,6 +46,8 @@ HELP_TEXT = (
     "  enc stop             stop the live print\r\n"
     "  enc zero             zero all three encoders\r\n"
     "  enc zero 1|2|3       zero one encoder\r\n"
+    "  wind                 print feed/take-up A or B\r\n"
+    "  wind A A             set feed and take-up wind, stopped only\r\n"
     "While streaming, any key stops the live print.\r\n"
     "ENC1 (gate) is the Gate Counter Encoder. ENC2 (dancer1) and\r\n"
     "ENC3 (dancer2) are the dancer encoders. One shaft turn is\r\n"
@@ -54,7 +56,7 @@ HELP_TEXT = (
     "500 counts are treated as ringing.\r\n"
 )
 
-BOOT_BANNER = "console: help | enc | enc stream | enc stop | enc zero\r\n"
+BOOT_BANNER = "console: help | enc | wind | enc stream | enc stop | enc zero\r\n"
 
 _ENCODER_LABELS = ("ENC1 (gate)", "ENC2 (dancer1)", "ENC3 (dancer2)")
 
@@ -110,6 +112,10 @@ class MockNucleoBackend(NucleoBackend):
         self._last_step = 0
         self._lamp = 0
         self._alarm = 0
+        self._alm1 = 0
+        self._alm2 = 0
+        self._feed_wind = "A"
+        self._takeup_wind = "A"
         self._fault = 0
         self._drop = 0
         self._err = 0
@@ -190,6 +196,12 @@ class MockNucleoBackend(NucleoBackend):
             self._frame = 0
             self._latest = self._make_status()
             return TransportAck(True, "Mock counter reset")
+        if action == "feed_wind":
+            nxt = "B" if self._feed_wind == "A" else "A"
+            return self.set_wind(nxt, self._takeup_wind)
+        if action == "takeup_wind":
+            nxt = "B" if self._takeup_wind == "A" else "A"
+            return self.set_wind(self._feed_wind, nxt)
 
         running = {
             "play": "PLAY",
@@ -262,6 +274,10 @@ class MockNucleoBackend(NucleoBackend):
             rpm=rpm_x100_from_hz(self._hz) / 100.0,
             direction=self._direction,
             alarm=self._alarm,
+            alm1=self._alm1,
+            alm2=self._alm2,
+            feed_wind=self._feed_wind,
+            takeup_wind=self._takeup_wind,
             fault=self._fault,
             drop=self._drop,
             err=self._err,
@@ -314,6 +330,9 @@ class MockNucleoBackend(NucleoBackend):
                 fault=self._fault,
                 drop=self._drop,
                 err=self._err,
+                wind=f"{self._feed_wind}{self._takeup_wind}",
+                alm1=self._alm1,
+                alm2=self._alm2,
             )
             self._latest = parse_status_line(raw)
             lines.append(ConsoleLine("rx", raw.strip()))
@@ -461,10 +480,34 @@ class MockNucleoBackend(NucleoBackend):
                 fault=self._fault,
                 drop=self._drop,
                 err=self._err,
+                wind=f"{self._feed_wind}{self._takeup_wind}",
+                alm1=self._alm1,
+                alm2=self._alm2,
             )
         )
         assert parsed is not None
         return parsed
+
+    def set_wind(self, feed: str, takeup: str) -> TransportAck:
+        feed = feed.upper()
+        takeup = takeup.upper()
+        if feed not in ("A", "B") or takeup not in ("A", "B"):
+            return TransportAck(False, "wind refused: bad value")
+        if self._hz > 0 or self._transport not in ("STOP", "PAUSE"):
+            return TransportAck(False, "wind refused: transport moving")
+        self._feed_wind = feed
+        self._takeup_wind = takeup
+        self._latest = self._make_status()
+        return TransportAck(True, f"wind ok {feed}{takeup}")
+
+    def set_alarms(self, alm1: int, alm2: int) -> None:
+        self._alm1 = 1 if alm1 else 0
+        self._alm2 = 1 if alm2 else 0
+        self._alarm = 1 if (self._alm1 or self._alm2) else 0
+        if self._alarm:
+            self._fault = 1
+            self._stop_transport()
+        self._latest = self._make_status()
 
     def _exec(self, command: str) -> list[str]:
         parts = command.strip().split()
@@ -477,6 +520,8 @@ class MockNucleoBackend(NucleoBackend):
             return [HELP_TEXT]
         if cmd == "can":
             return self._exec_can(rest)
+        if cmd == "wind":
+            return self._exec_wind(rest)
         if cmd != "enc":
             return ["unknown command. type help\r\n"]
         if not rest:
@@ -513,6 +558,21 @@ class MockNucleoBackend(NucleoBackend):
             self._zero(index)
             return ["enc zeroed\r\n", *self._encoder_dump(index)]
         return ["usage: enc | enc 1|2|3 | enc stream | enc stop | enc zero\r\n"]
+
+    def _exec_wind(self, rest: list[str]) -> list[str]:
+        if not rest:
+            return [
+                f"wind={self._feed_wind}{self._takeup_wind} "
+                f"alm1={self._alm1} alm2={self._alm2}\r\n"
+            ]
+        if len(rest) == 1 and len(rest[0]) == 2:
+            feed, takeup = rest[0][0], rest[0][1]
+        elif len(rest) == 2:
+            feed, takeup = rest[0], rest[1]
+        else:
+            return ["usage: wind | wind A A | wind A B\r\n"]
+        ack = self.set_wind(feed, takeup)
+        return [ack.message + "\r\n"]
 
     def _exec_can(self, rest: list[str]) -> list[str]:
         """Short CAN1 replies so the bench card can be tried on the mock."""
