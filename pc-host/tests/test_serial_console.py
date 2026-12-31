@@ -70,7 +70,7 @@ def test_reads_a_split_status_line_and_does_not_send_transport():
     backend.send_command("help")
     assert port.written == b"help\r"
     with pytest.raises(TransportError):
-        backend.send_command("x" * 40)
+        backend.send_command("x" * 96)
     assert port.written == b"help\r"
 
     backend.disconnect()

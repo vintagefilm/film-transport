@@ -108,8 +108,8 @@ class NucleoPanel(QFrame):
             commands.addWidget(button)
 
         self._command = QLineEdit()
-        self._command.setPlaceholderText("Custom command, 39 characters max")
-        self._command.setMaxLength(39)
+        self._command.setPlaceholderText("Custom command, 95 characters max")
+        self._command.setMaxLength(95)
         self._command.returnPressed.connect(self._send_custom)
         self._send = QPushButton("Send")
         self._send.setEnabled(False)

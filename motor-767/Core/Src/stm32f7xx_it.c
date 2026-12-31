@@ -13,6 +13,7 @@
 
 extern TIM_HandleTypeDef htim1;
 extern TIM_HandleTypeDef htim14;
+extern TIM_HandleTypeDef htim6;
 extern UART_HandleTypeDef huart3;
 extern UART_HandleTypeDef huart4;
 
@@ -51,10 +52,7 @@ void UsageFault_Handler(void)
   }
 }
 
-void SysTick_Handler(void)
-{
-  HAL_IncTick();
-}
+/* SysTick_Handler is xPortSysTickHandler in FreeRTOSConfig.h. */
 
 /* USER CODE BEGIN 1 */
 void USART3_IRQHandler(void)
@@ -77,6 +75,11 @@ void TIM8_TRG_COM_TIM14_IRQHandler(void)
   /* TIM14 shares this vector with TIM8 trigger/commutation.
    * TIM8 is an encoder and does not enable those interrupts. */
   HAL_TIM_IRQHandler(&htim14);
+}
+
+void TIM6_DAC_IRQHandler(void)
+{
+  HAL_TIM_IRQHandler(&htim6);
 }
 
 void EXTI15_10_IRQHandler(void)

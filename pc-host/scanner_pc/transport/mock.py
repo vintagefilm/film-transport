@@ -48,15 +48,29 @@ HELP_TEXT = (
     "  enc zero 1|2|3       zero one encoder\r\n"
     "  wind                 print feed/take-up A or B\r\n"
     "  wind A A             set feed and take-up wind, stopped only\r\n"
+    "  can status           CAN1 HAL state, bitrate, tx/rx, errors\r\n"
+    "  can scan             Exit Motor Mode probe of IDs 0x01..0x10\r\n"
+    "  can enable [id]      Enter Motor Mode, default id 0x01\r\n"
+    "  can disable [id]     Exit Motor Mode, default id 0x01\r\n"
+    "  can zero [id]        Zero Position, default id 0x01\r\n"
+    "  can pulse [id] <nm> <ms>\r\n"
+    "                       Stage 4 torque pulse, |nm|<=0.15, 1..200 ms\r\n"
+    "  can raw <id> <b0> <b1> <b2> <b3> <b4> <b5> <b6> <b7>\r\n"
+    "                       send one 8-byte frame; bytes are hex.\r\n"
+    "                       can raw is not torque-capped; can pulse is\r\n"
     "While streaming, any key stops the live print.\r\n"
     "ENC1 (gate) is the Gate Counter Encoder. ENC2 (dancer1) and\r\n"
     "ENC3 (dancer2) are the dancer encoders. One shaft turn is\r\n"
     "+/-10000 counts. The first Z after boot or enc zero only\r\n"
     "latches; the next Z fills counts_per_rev. Z edges closer than\r\n"
     "500 counts are treated as ringing.\r\n"
+    "CAN1 is 1 Mbit/s on PD0/PD1 for the CubeMars GL60 II. Boot\r\n"
+    "starts CAN1 and never transmits. Live GL60 II flash:\r\n"
+    "P_MAX=12.5 rad, V_MAX=30 rad/s, T_MAX=10 N.m.\r\n"
+    "MIT torque: t_ff=(int)((nm+10)*4096/20). 0 N.m is 0x800.\r\n"
 )
 
-BOOT_BANNER = "console: help | enc | wind | enc stream | enc stop | enc zero\r\n"
+BOOT_BANNER = "console: help | enc | wind | enc stream | enc stop | enc zero | can\r\n"
 
 _ENCODER_LABELS = ("ENC1 (gate)", "ENC2 (dancer1)", "ENC3 (dancer2)")
 

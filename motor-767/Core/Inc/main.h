@@ -53,7 +53,8 @@ void Error_Handler(void);
 #define ENC1_B_GPIO_Port  GPIOB
 #define ENC1_Z_Pin        GPIO_PIN_14  /* EXTI14 rising, CN7-16, Z yellow */
 #define ENC1_Z_GPIO_Port  GPIOD
-/* Dancer 1 encoder. PD12/PD13/PD11 are FT. */
+/* Dancer 1 encoder. PD12/PD13/PD11 are FT. ENC2 is removed; firmware
+ * pulldowns these pins while they are unwired. */
 #define ENC2_A_Pin        GPIO_PIN_12  /* TIM4_CH1 AF2, CN10-21 */
 #define ENC2_A_GPIO_Port  GPIOD
 #define ENC2_B_Pin        GPIO_PIN_13  /* TIM4_CH2 AF2, CN10-19 */
@@ -61,13 +62,19 @@ void Error_Handler(void);
 #define ENC2_Z_Pin        GPIO_PIN_11  /* EXTI11 rising, CN10-23 */
 #define ENC2_Z_GPIO_Port  GPIOD
 /* Dancer 2 encoder. PC6/PC7 use TIM8 AF3 so TIM3 stays on PB4/PB5.
- * PB15 is EXTI15; leave TIM8_CH3N off. */
+ * PB15 is EXTI15; leave TIM8_CH3N off. ENC3 is removed; firmware
+ * pulldowns these pins while they are unwired. */
 #define ENC3_A_Pin        GPIO_PIN_6   /* TIM8_CH1 AF3, CN7-1 */
 #define ENC3_A_GPIO_Port  GPIOC
 #define ENC3_B_Pin        GPIO_PIN_7   /* TIM8_CH2 AF3, CN7-11 */
 #define ENC3_B_GPIO_Port  GPIOC
 #define ENC3_Z_Pin        GPIO_PIN_15  /* EXTI15 rising, CN7-3 */
 #define ENC3_Z_GPIO_Port  GPIOB
+/* Take-up tension motor CAN1. PD0/PD1 are FT. SN65HVD230 on 3.3 V. */
+#define CAN1_RX_Pin       GPIO_PIN_0   /* CAN1_RX AF9, CN9-25 */
+#define CAN1_RX_GPIO_Port GPIOD
+#define CAN1_TX_Pin       GPIO_PIN_1   /* CAN1_TX AF9, CN9-27 */
+#define CAN1_TX_GPIO_Port GPIOD
 
 #ifdef __cplusplus
 }

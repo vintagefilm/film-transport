@@ -18,7 +18,10 @@
 /* USER CODE END Header */
 
 #include "main.h"
+#include "cmsis_os.h"
 
+#include "app_freertos.h"
+#include "can_bench.h"
 #include "console.h"
 #include "encoder_quad.h"
 #include "motor_hw.h"
@@ -32,6 +35,7 @@ TIM_HandleTypeDef htim8;
 TIM_HandleTypeDef htim14;
 UART_HandleTypeDef huart3;
 UART_HandleTypeDef huart4;
+CAN_HandleTypeDef hcan1;
 
 static uint8_t pins_ready;
 
@@ -44,12 +48,46 @@ static void MX_TIM8_Init(void);
 static void MX_TIM14_Init(void);
 static void MX_USART3_UART_Init(void);
 static void MX_UART4_Init(void);
+static void MX_CAN1_Init(void);
+
+/* Definitions for MotionTask */
+osThreadId_t MotionTaskHandle;
+const osThreadAttr_t MotionTask_attributes = {
+  .name = "MotionTask",
+  .stack_size = 512 * 4,
+  .priority = (osPriority_t) osPriorityRealtime,
+};
+/* Definitions for CameraTriggerTask */
+osThreadId_t CameraTriggerTaskHandle;
+const osThreadAttr_t CameraTriggerTask_attributes = {
+  .name = "CameraTriggerTask",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityHigh,
+};
+/* Definitions for TensionTask */
+osThreadId_t TensionTaskHandle;
+const osThreadAttr_t TensionTask_attributes = {
+  .name = "TensionTask",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityAboveNormal,
+};
+/* Definitions for ConsoleTask */
+osThreadId_t ConsoleTaskHandle;
+const osThreadAttr_t ConsoleTask_attributes = {
+  .name = "ConsoleTask",
+  .stack_size = 1024 * 4,
+  .priority = (osPriority_t) osPriorityNormal,
+};
+/* Definitions for defaultTask */
+osThreadId_t defaultTaskHandle;
+const osThreadAttr_t defaultTask_attributes = {
+  .name = "defaultTask",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityLow,
+};
 
 int main(void)
 {
-  panel_motor_t motor;
-  uint32_t last_ms;
-
   SCB_EnableICache();
   SCB_EnableDCache();
 
@@ -64,6 +102,7 @@ int main(void)
   MX_TIM4_Init();
   MX_TIM8_Init();
   MX_TIM14_Init();
+  MX_CAN1_Init();
   __HAL_DBGMCU_FREEZE_TIM1();
   __HAL_DBGMCU_FREEZE_TIM3();
   __HAL_DBGMCU_FREEZE_TIM4();
@@ -72,71 +111,21 @@ int main(void)
   __HAL_DBGMCU_FREEZE_IWDG();
 
   /* USER CODE BEGIN 2 */
-  panel_motor_init(&motor);
-  /* Boots stopped: TIM1 is not started, PE9 and PF13 are Hi-Z. */
-  motor_hw_init();
-  encoder_quad_init();
-  console_init();
-  console_bind_motor(&motor);
-  motor_hw_watchdog_init();
-  panel_link_start();
-  last_ms = HAL_GetTick();
+  app_freertos_init();
   /* USER CODE END 2 */
 
+  osKernelInitialize();
+
+  MotionTaskHandle = osThreadNew(StartMotionTask, NULL, &MotionTask_attributes);
+  CameraTriggerTaskHandle = osThreadNew(StartCameraTriggerTask, NULL,
+                                        &CameraTriggerTask_attributes);
+  TensionTaskHandle = osThreadNew(StartTensionTask, NULL, &TensionTask_attributes);
+  ConsoleTaskHandle = osThreadNew(StartConsoleTask, NULL, &ConsoleTask_attributes);
+  defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
+
+  osKernelStart();
+
   while (1) {
-    /* USER CODE BEGIN 3 */
-    uint32_t now = HAL_GetTick();
-    uint32_t steps = now - last_ms;
-    uint8_t telem[24];
-    uint8_t telem_n;
-
-    panel_link_poll();
-    panel_motor_hw_sync(&motor, motor_hw_pulse_pos(), motor_hw_step_pulses(),
-                        motor_hw_step_done());
-    panel_link_drain(&motor);
-    encoder_quad_poll();
-    motor_hw_watchdog_refresh();
-    console_poll();
-    motor_hw_watchdog_refresh();
-
-    /* A log line is a few milliseconds. Catch up, but don't run away
-     * if the debugger halted the core. */
-    if (steps > 50u) {
-      last_ms = now - 50u;
-      steps = 50u;
-    }
-
-    while (steps > 0u) {
-      last_ms++;
-      steps--;
-      panel_motor_tick_alarms(&motor, motor_hw_button_down(),
-                              motor_hw_alarm1_high(), motor_hw_alarm2_high());
-      motor_hw_apply(&motor);
-      panel_motor_hw_sync(&motor, motor_hw_pulse_pos(), motor_hw_step_pulses(),
-                          motor_hw_step_done());
-      encoder_quad_poll();
-    }
-    motor_hw_log(&motor, now, panel_link_drops(), panel_link_errors());
-    motor_hw_heartbeat(now, motor.link_alive);
-
-    if (motor.telem_due) {
-      motor.telem_due = 0u;
-      telem_n = panel_motor_encode_telemetry(&motor, telem, (uint8_t)sizeof telem);
-      if (telem_n > 0u) {
-        panel_link_send(telem, telem_n);
-      }
-    }
-    if (motor.wind_ack_due) {
-      uint8_t ack[12];
-      uint8_t ack_n;
-
-      motor.wind_ack_due = 0u;
-      ack_n = panel_motor_encode_wind_ack(&motor, ack, (uint8_t)sizeof ack);
-      if (ack_n > 0u) {
-        panel_link_send(ack, ack_n);
-      }
-    }
-    /* USER CODE END 3 */
   }
 }
 
@@ -348,6 +337,32 @@ static void MX_TIM1_Init(void)
   }
 }
 
+static void MX_CAN1_Init(void)
+{
+  /* CAN1 is on APB1. SystemClock_Config sets PCLK1 = 54 MHz
+   * (HCLK 216 MHz, APB1 /4). 1 Mbit/s with 0% error:
+   *   Prescaler 3, 18 tq/bit, BS1 14, BS2 3, SJW 1
+   *   bitrate = 54e6 / (3 * (1+14+3)) = 1 000 000
+   *   sample point = (1+14)/18 = 83.33%
+   * Normal mode. Filter, start, and the no-TX-on-boot rule are in
+   * can_bench_init(). */
+  hcan1.Instance = CAN1;
+  hcan1.Init.Prescaler = 3;
+  hcan1.Init.Mode = CAN_MODE_NORMAL;
+  hcan1.Init.SyncJumpWidth = CAN_SJW_1TQ;
+  hcan1.Init.TimeSeg1 = CAN_BS1_14TQ;
+  hcan1.Init.TimeSeg2 = CAN_BS2_3TQ;
+  hcan1.Init.TimeTriggeredMode = DISABLE;
+  hcan1.Init.AutoBusOff = ENABLE;
+  hcan1.Init.AutoWakeUp = DISABLE;
+  hcan1.Init.AutoRetransmission = DISABLE;
+  hcan1.Init.ReceiveFifoLocked = DISABLE;
+  hcan1.Init.TransmitFifoPriority = DISABLE;
+  if (HAL_CAN_Init(&hcan1) != HAL_OK) {
+    Error_Handler();
+  }
+}
+
 static void MX_USART3_UART_Init(void)
 {
   huart3.Instance = USART3;
@@ -449,8 +464,13 @@ static void MX_GPIO_Init(void)
   gpio.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOB, &gpio);
 
-  /* Encoder Z pins: rising edge, no pull. BML5 outputs are push-pull
-   * 5 V and these pins are FT. PD11, PD14 and PB15 share EXTI15_10. */
+  /* ENC1 Z: rising edge, no internal pull. The Gate Counter Encoder is
+   * CALT GHS38-06G2500BML5. CALT code L5 is a 5 V line driver, and the
+   * A-/B-/Z- leads stay heat-shrunk. Joanne's Dec 27 adapter board adds
+   * a 10 kOhm pull-up on Z. Why the pull-up was required is not
+   * confirmed. These pins are FT. PD14 shares EXTI15_10.
+   * ENC2 Z (PD11) and ENC3 Z (PB15) are unwired: pulldown holds them
+   * low so a floating input cannot raise a false index interrupt. */
   gpio.Pin = ENC1_Z_Pin;
   gpio.Mode = GPIO_MODE_IT_RISING;
   gpio.Pull = GPIO_NOPULL;
@@ -458,12 +478,12 @@ static void MX_GPIO_Init(void)
 
   gpio.Pin = ENC2_Z_Pin;
   gpio.Mode = GPIO_MODE_IT_RISING;
-  gpio.Pull = GPIO_NOPULL;
+  gpio.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(ENC2_Z_GPIO_Port, &gpio);
 
   gpio.Pin = ENC3_Z_Pin;
   gpio.Mode = GPIO_MODE_IT_RISING;
-  gpio.Pull = GPIO_NOPULL;
+  gpio.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(ENC3_Z_GPIO_Port, &gpio);
 
   /* Lower priority than TIM1 step (6), UART4 (6) and USART3 (7).

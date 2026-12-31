@@ -71,8 +71,8 @@ class SerialPortInfo:
         return self.device
 
 
-# F767 console line buffer is LINE_MAX 40, including the terminating NUL.
-CONSOLE_LINE_MAX = 39
+# F767 console line buffer is LINE_MAX 96, including the terminating NUL.
+CONSOLE_LINE_MAX = 95
 
 
 class NucleoBackend(ABC):
@@ -92,7 +92,7 @@ class NucleoBackend(ABC):
 
         The live port's reply arrives later through ``poll``. The mock
         returns the reply in this list because it has no real delay.
-        Commands longer than 39 characters raise ``TransportError``
+        Commands longer than 95 characters raise ``TransportError``
         (the F767 stops storing at ``LINE_MAX - 1``).
         """
 

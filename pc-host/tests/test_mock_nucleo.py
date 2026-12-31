@@ -145,9 +145,9 @@ def test_command_longer_than_the_line_buffer_is_refused():
     nucleo = MockNucleoBackend()
     nucleo.connect()
     with pytest.raises(TransportError):
-        nucleo.send_command("e" * 40)
-    # 39 characters is the last one the firmware stores.
-    nucleo.send_command("e" * 39)
+        nucleo.send_command("e" * 96)
+    # 95 characters is the last one the firmware stores.
+    nucleo.send_command("e" * 95)
 
 
 def test_wind_defaults_and_refuses_while_moving():

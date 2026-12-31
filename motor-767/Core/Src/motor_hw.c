@@ -259,7 +259,7 @@ uint8_t motor_hw_step_done(void)
   return hw_step_done;
 }
 
-void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+void motor_hw_tim_period_elapsed(TIM_HandleTypeDef *htim)
 {
   if (htim->Instance != TIM1 || !pwm_on) {
     return;
@@ -297,6 +297,14 @@ void motor_hw_emergency_stop(void)
   pwm_on = 0u;
   hw_cut = 0u;
   hw_blank = 0u;
+}
+
+void motor_hw_assert_failed(void)
+{
+  motor_hw_emergency_stop();
+  __disable_irq();
+  for (;;) {
+  }
 }
 
 void motor_hw_watchdog_init(void)

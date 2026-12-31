@@ -113,7 +113,7 @@ current frame.
 Scanner backend **Real Serial (COM)**, port `COM3` (selected by default
 when it is present), baud fixed at **115200 8N1**. Connect. The readouts
 follow `motor_hw_log`. `help`, `enc`, `enc zero`, `enc stream`, and
-`enc stop` are sent as carriage-return terminated lines, capped at 39
+`enc stop` are sent as carriage-return terminated lines, capped at 95
 characters (`LINE_MAX` in `console.c`).
 
 The transport bar stays clickable so the refusal is visible: the amber
