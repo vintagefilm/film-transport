@@ -51,29 +51,35 @@ enabled whenever its supply is on, so the firmware never drives an
 enable pin. It boots with the motor stopped (TIM1 off, `PE9` and
 `PF13` open-drain, high-Z, no step pulses).
 
-| Signal | MCU | Nucleo | Zio J1 | Drive | GPIO |
-|---|---|---|---|---|---|
-| PUL- | PE9 `TIM1_CH1` | CN10 pin 4 | J1-13 | PUL- | AF open-drain, no pull |
-| DIR- | PF13 | CN10 pin 2 | J1-15 | DIR- | output open-drain, no pull |
-| ALM | PF14 | CN10 pin 8 | J1-18 | see below | input, pull-up |
-| +5 V | — | — | — | PUL+ and DIR+ on External +5V WAGO, not `CN8-9` | common anode |
-| GND | GND | F767 Motherboard `J12-2` | — | Star GND WAGO. Chart does not give a Zio number for `J12-2` | |
+| Signal | MCU | Nucleo | Drive | GPIO |
+|---|---|---|---|---|
+| PUL- | PE9 `TIM1_CH1` | CN10 pin 4 | PUL- | AF open-drain, no pull |
+| DIR- | PF13 | CN10 pin 2 | DIR- | output open-drain, no pull |
+| ALM+ | PF14 | CN10 pin 8 | ALM+, drive plug pin 5 | input, pull-up |
+| ALM- | GND | CN10 pin 5 | ALM-, drive plug pin 6 | ground |
+| +5 V | — | — | PUL+ and DIR+ on External +5V WAGO, not `CN8-9` | common anode |
+| GND | GND | F767 Motherboard `J12-2` | Star GND WAGO. Chart does not give a Zio number for `J12-2` | |
 
 Join Star GND WAGO to the drive and the Nucleo. The open-drain pins
 only sink; External +5V WAGO pulls the opto LED. Do not enable the
 internal pull-ups on PUL or DIR, and do not switch those pins to
 push-pull.
 
-SBL-WIR-012 v2.0 replaces the old `CN10-5` / `CN7-8` ground tie with
-Star GND WAGO to F767 Motherboard `J12-2`. `CN10-5` remains the
-inner-row GND on UM1974 Table 19. `CN10-9` is `PC2`, not ground.
+SBL-WIR-012 v2.0 replaces the old `CN10-5` / `CN7-8` common-ground tie
+with Star GND WAGO to F767 Motherboard `J12-2`. `CN10-5` remains the
+inner-row GND on UM1974 Table 19 and is the live Reel 1 `ALM-` landing.
+`CN10-9` is `PC2`, not ground.
 
-On the bench the ALM pair at the motor plug is swapped from the first
-drawing: **plug pin 6 goes to CN10 pin 8** (`PF14`, chart `W022`) and
-**plug pin 5 (`ALM+`) goes to Star GND WAGO** (chart `W023`; this was
-`CN10-5`). With that wiring the pin is low while the
-drive is healthy and high when it latches a fault (open collector,
-internal pull-up). The firmware treats **high as fault**.
+Outboard Zio `J1`–`J4` screw-terminal headers are not populated (owner
+decision Dec 28, 2026). ALM wires land on the Nucleo pins directly.
+
+Bench-verified Dec 31, 2026: the `iSV57T-180S` alarm output is a
+sinking open-collector. **Plug pin 5 (`ALM+`) goes to CN10 pin 8**
+(`PF14`) and **plug pin 6 (`ALM-`) goes to CN10 pin 5** (GND). Normal
+is low impedance, so `PF14` reads low (`alm=0`). A fault is high
+impedance, the internal pull-up takes `PF14` high, and firmware
+hard-stops and latches. The firmware treats **high as fault**. The
+`ALM+` label on `PF14` in `main.h` is correct.
 
 ### Panel link
 

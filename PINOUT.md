@@ -36,12 +36,14 @@ Connector numbers below were checked against the firmware in this repo and, for 
 
 **All bench wiring uses the populated ST Zio female headers `CN7`, `CN8`, `CN9`, and `CN10` only.**
 
+**Outboard Zio `J1`–`J4` screw-terminal headers are not populated** (owner decision Dec 28, 2026). Reel 1 Motor ALM wires land on the Nucleo pins directly: `ALM+` on `CN10-8`, `ALM-` on `CN10-5`. They do not land on `J1-18` or on the Star GND WAGO.
+
 ### Jumpers and do-not-use pins
 
 - **`JP6` stays ON.** Ethernet RMII on `PA7` is preserved. UM1974 Table 11: `PA7` is Ethernet “RMII RX Data Valid”, and `JP6` ON is the Ethernet configuration. DS11532 Table 13 calls the same alternate function `ETH_RMII_CRS_DV` (AF11). UM1974 Table 19 footnote 2: with `JP6` ON, `PA7` is also tied to `CN9` pin 15. Encoder 1 does not use `PA7`, `CN7-14`, or `CN9-15`. The Gate Counter Encoder needs **zero jumper changes**.
 - **`PA6` (`CN7-12`) and `PA7` (`CN7-14`) are no longer used by Encoder 1.** `PA7` stays with Ethernet while `JP6` is ON.
 - **`CN7-10` (`PA5`, D13) is `TTa` — 3.3 V only. Do not use it for 5 V signals.** DS11532 Table 11. Default solder bridges leave the green LED on `PB0` (`SB120` ON, `SB119` OFF), so `PA5` is not the LED, and it is still forbidden for 5 V.
-- **`CN10-9` is `PC2` (A7), not ground.** UM1974 Table 19 lists inner-row GND on **`CN10-5`**, and also on `CN10-17`, `CN10-22`, and `CN10-27`. The live bench ground tie is Star GND WAGO to F767 Motherboard `J12-2` (`W009`), which replaces the old `CN7-8` / `CN10-5` tie. The chart does not give a Zio number for `J12-2`.
+- **`CN10-9` is `PC2` (A7), not ground.** UM1974 Table 19 lists inner-row GND on **`CN10-5`**, and also on `CN10-17`, `CN10-22`, and `CN10-27`. The live bench ground tie is Star GND WAGO to F767 Motherboard `J12-2` (`W009`), which replaces the old `CN7-8` / `CN10-5` common-ground tie. Reel 1 Motor `ALM-` (drive plug pin 6) lands on `CN10-5`. The chart does not give a Zio number for `J12-2`.
 - Do not wire the morpho pads.
 
 ### Power and splitters (live bench)
@@ -54,7 +56,9 @@ SBL-WIR-012 v2.0 is the current wiring chart. Joanne confirmed on Dec 27, 2026 t
 - Reel 1 Motor `DIR+` (`W019`)
 - Gate Counter Encoder `+5V` (`W033`, red, 150 mA max)
 
-**LIVE ground path.** 5 V PSU `-V` goes to **Star GND WAGO** (`W005`). Star GND WAGO connects to F767 Motherboard `J12-2` (`W009`). That tie replaces the old `CN7-8` / `CN10-5` ground tie. Gate Counter Encoder `0V` (`W034`) and Reel 1 Motor `ALM+` (`W023`) also go to Star GND WAGO. The chart does not give a Zio `CN` number for `J12-2`. Do not invent one.
+**LIVE ground path.** 5 V PSU `-V` goes to **Star GND WAGO** (`W005`). Star GND WAGO connects to F767 Motherboard `J12-2` (`W009`). That tie replaces the old `CN7-8` / `CN10-5` common-ground tie. Gate Counter Encoder `0V` (`W034`) also goes to Star GND WAGO. The chart does not give a Zio `CN` number for `J12-2`. Do not invent one.
+
+**LIVE Reel 1 ALM path (bench-verified Dec 31, 2026).** The `iSV57T-180S` alarm output is a sinking open-collector into the NUCLEO-F767ZI. Reel 1 Motor control plug pin 5 `ALM+` goes to `CN10-8` (`PF14`, GPIO input, internal pull-up). Plug pin 6 `ALM-` goes to `CN10-5` (GND). Normal = low impedance, `PF14` reads low (`alm=0`). Fault = high impedance, the pull-up takes `PF14` high, and firmware hard-stops and latches. The firmware label `ALM+` on `PF14` in `main.h` is correct. Chart `W023` and SBL-WIR-012 v2.0 still show the earlier `ALM+` landing on Star GND WAGO; the Dec 31 bench wiring is the live path.
 
 **PLAN, not LIVE.** External +5V WAGO to F767 Motherboard `J12-1` (`W008`) is planned. Do not treat `J12-1` as a live feed.
 
@@ -80,10 +84,10 @@ Grounds in use:
 
 | Point | In use for | Status |
 |---|---|---|
-| Star GND WAGO | 5 V PSU `-V` (`W005`), F767 Motherboard `J12-2` (`W009`), Gate Counter Encoder `0V` (`W034`), Reel 1 Motor `ALM+` (`W023`) | LIVE |
+| Star GND WAGO | 5 V PSU `-V` (`W005`), F767 Motherboard `J12-2` (`W009`), Gate Counter Encoder `0V` (`W034`) | LIVE |
 | `CN8-11` | 3-wire `UART4` panel-link ground (`W090`). `CN8-13` is also GND on UM1974 Table 19; the wire in use is pin 11 | LIVE |
-| `CN10-5` | Former Reel 1 Motor `ALM+` tie. Chart `W023` says this was `CN10-5`. Replaced by Star GND WAGO | Replaced |
-| `CN7-8` | Former Gate Counter Encoder bench-test ground. Chart `W009` replaces the old `CN7-8` / `CN10-5` ground tie | Replaced |
+| `CN10-5` | Reel 1 Motor `ALM-`, drive plug pin 6. Lands on this Nucleo GND pin directly. Outboard Zio `J1`–`J4` are not populated | LIVE |
+| `CN7-8` | Former Gate Counter Encoder bench-test ground. Chart `W009` replaces the old `CN7-8` / `CN10-5` common-ground tie | Replaced |
 
 ### Live verified bench wiring
 
@@ -93,8 +97,8 @@ Zio pin checked against UM1974 Rev 11 Table 19 and `motor-767/` (`motor-767.ioc`
 |---|---|---|---|---|---|
 | `CN10-4` | `PE9` (`FT`) | `TIM1_CH1` AF1, open-drain, no pull. Firmware name `PUL-` (STEP). | Reel 1 Motor `PUL-` (`iSV57T-180S`) | Sinks only. Chart `W020`, `J1-13`. Anode `PUL+` is External +5V WAGO (`W018`), not `CN8-9`. Joanne confirmed that on Dec 27, 2026. | LIVE |
 | `CN10-2` | `PF13` (`FT`) | GPIO output, open-drain, no pull. Firmware name `DIR-`. | Reel 1 Motor `DIR-` | Sinks only. Chart `W021`, `J1-15`. Anode `DIR+` is External +5V WAGO (`W019`), not `CN8-9`. Joanne confirmed that on Dec 27, 2026. Forward releases the pin; reverse sinks it. | LIVE |
-| `CN10-8` | `PF14` (`FT`) | GPIO input, pull-up. | Reel 1 Motor `ALM-`, drive plug pin 6 | Chart `W022`, `J1-18`. Low while healthy, high on a latched fault. Firmware treats high as fault. CubeMX label and the `main.h` comment still say `ALM+`; the bench wire is plug pin 6 (`ALM-`). | LIVE |
-| `CN10-5` | GND | Ground | Former Reel 1 Motor `ALM+` and signal-ground tie | Inner-row GND on UM1974 Table 19. Chart `W023` moves `ALM+` to Star GND WAGO. Chart `W009` replaces the old `CN10-5` ground tie with F767 Motherboard `J12-2`. | Replaced |
+| `CN10-8` | `PF14` (`FT`) | GPIO input, pull-up. | Reel 1 Motor `ALM+`, drive plug pin 5 | Lands on this Nucleo pin directly. Outboard Zio `J1`–`J4` are not populated, so this wire does not go through `J1-18`. Sinking open-collector: normal = low impedance, `PF14` reads low (`alm=0`); fault = high impedance, the pull-up takes `PF14` high, firmware hard-stops and latches. CubeMX label and the `main.h` comment `ALM+` are correct. Bench-verified Dec 31, 2026. | LIVE |
+| `CN10-5` | GND | Ground | Reel 1 Motor `ALM-`, drive plug pin 6 | Inner-row GND on UM1974 Table 19. Lands on this Nucleo pin directly, not via Star GND WAGO. Chart `W009` still uses F767 Motherboard `J12-2` as the common bench ground tie. Bench-verified Dec 31, 2026. | LIVE |
 | `CN8-9` | `+5V` | 5 V output from the Nucleo | Not a source on SBL-WIR-012 v2.0 | Does not feed the Gate Counter Encoder, `PUL+`, or `DIR+`. Those loads are on External +5V WAGO. What remains on `CN8-9` is not recorded. The chart does not say this pin is free. Never join external +5 V to this pin. | Not recorded |
 | `CN8-6` | `PC10` (`FT`) | `UART4_TX` AF8, 115200 8N1, 3.3 V | Panel `PC11` RX (`USART3` on the U575) | TX and RX are crossed. Pull-up in `HAL_UART_MspInit`. | Live |
 | `CN8-8` | `PC11` (`FT`) | `UART4_RX` AF8, 115200 8N1, 3.3 V | Panel `PC10` TX (`USART3` on the U575) | Crossed with the row above. | Live |
@@ -123,6 +127,7 @@ Zio numbers are UM1974 Table 19. `FT` is DS11532 Table 11. Alternate functions a
 | `CN7-1` | `PC6` (`FT`) | `TIM8_CH1` AF3 | Encoder 3 A, Dancer | Former assignment. ENC3 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. `PC6` is also `TIM3_CH1` AF2. Encoder 3 used AF3. Encoder 1 owns `TIM3` on `PB4`/`PB5`. Do not reassign this pin. | Removed |
 | `CN7-11` | `PC7` (`FT`) | `TIM8_CH2` AF3 | Encoder 3 B, Dancer | Former assignment. ENC3 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. `PC7` is also `TIM3_CH2` AF2. Encoder 3 used AF3. Do not reassign this pin. | Removed |
 | `CN7-3` | `PB15` (`FT`) | GPIO EXTI15 | Encoder 3 Z, yellow | Former assignment. Tested Dec 23, 2026 while fitted: 9,996 / 10,004 counts/rev across Z. ENC3 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. `PB15` is also `TIM8_CH3N` AF3; leave that channel off so the index pin stays GPIO. Do not reassign this pin. | Removed |
+| `CN9-16` | `PE4` (`FT`) | Planned GPIO input, pull-up. Not in firmware yet. | Reel 2 Motor `ALM+`, drive plug pin 5 | Planned second `iSV57T-180S` alarm, same sinking open-collector as Reel 1. `ALM-` (plug pin 6) goes to a Nucleo GND. Outboard Zio `J1`–`J4` are not populated, so these wires would land on Nucleo pins directly. UM1974 Table 19: `CN9-16` is D57 / `PE4`. DS11532 Table 11: `PE4` is `FT`. Do not treat this as live. | Planned |
 
 Encoder `A-` / `B-` / `Z-` leads stay individually heat-shrunk. They are not landed on the Nucleo.
 
@@ -250,4 +255,12 @@ Until that PR, treat every `TBD (verify)` cell as unassigned at the connector ev
 - DS11532 Rev 9: Table 11, Table 13
 - Joanne bench report, Dec 27, 2026: Gate Counter Encoder through the Encoder Adapter Board; ENC2 and ENC3 removed
 - Joanne answer, Dec 27, 2026: `PUL+` and `DIR+` are connected to 5 V from the WAGO connectors
+- Owner decision, Dec 28, 2026: outboard Zio `J1`–`J4` screw-terminal headers are not populated
+- Joanne bench verification, Dec 31, 2026: Reel 1 `iSV57T-180S` `ALM+` (plug pin 5) to `CN10-8` / `PF14`; `ALM-` (plug pin 6) to `CN10-5` GND
 - SBL-WIR-012 v2.0: 5 V PSU `JCPOWER JC-25-5`, External +5V WAGO, Star GND WAGO, F767 Motherboard `J12-2`
+
+---
+
+## Changelog
+
+- 2026-12-31: Correct Reel 1 ALM polarity to the Dec 31 bench wiring (`ALM+` plug pin 5 on `CN10-8` / `PF14`, `ALM-` plug pin 6 on `CN10-5`). Record that firmware `ALM+` on `PF14` is correct, that outboard Zio `J1`–`J4` are not populated, and the planned Reel 2 ALM landing (`ALM+` plug pin 5 on `PE4` / `CN9-16`, `ALM-` plug pin 6 on a Nucleo GND).
