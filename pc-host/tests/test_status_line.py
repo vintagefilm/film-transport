@@ -12,7 +12,8 @@ from scanner_pc.transport.status_line import (
 # motor_hw_log, 24 fps play. Padding is %-4s, %-8s, hz=%5lu, rpm=%3lu.%02lu.
 PLAY_LINE = (
     "LINK PLAY     dir=FWD hz= 6000 rpm= 90.00 frame=12 "
-    "tension=1 lamp=0 alm=0 fault=0 drop=0 err=0 wind=AA alm1=0 alm2=0"
+    "tension=1 lamp=0 alm=0 fault=0 drop=0 err=0 wind=AA alm1=0 alm2=0 "
+    "lat1=0 lat2=0 acfg=1N2N"
 )
 OLD_PLAY_LINE = (
     "LINK PLAY     dir=FWD hz= 6000 rpm= 90.00 frame=12 "
@@ -75,13 +76,27 @@ def test_parse_legacy_line_without_wind_fields():
 def test_parse_wind_and_per_reel_alarms():
     status = parse_status_line(
         "WAIT STOP     dir=FWD hz=    0 rpm=  0.00 frame=0 "
-        "tension=0 lamp=0 alm=1 fault=1 drop=0 err=0 wind=BA alm1=0 alm2=1"
+        "tension=0 lamp=0 alm=1 fault=1 drop=0 err=0 wind=BA alm1=0 alm2=1 "
+        "lat1=0 lat2=1 acfg=1N2I"
     )
     assert status is not None
     assert status.wind == "BA"
     assert status.alm1 == 0
     assert status.alm2 == 1
+    assert status.lat2 == 1
+    assert status.acfg == "1N2I"
     assert status.alarm == 1
+
+
+def test_parse_ignores_unknown_trailing_fields():
+    status = parse_status_line(
+        "WAIT STOP     dir=FWD hz=    0 rpm=  0.00 frame=0 "
+        "tension=0 lamp=0 alm=0 fault=0 drop=0 err=0 wind=AA alm1=1 alm2=0 "
+        "lat1=0 lat2=0 acfg=1N2N future=9"
+    )
+    assert status is not None
+    assert status.alm1 == 1
+    assert status.acfg == "1N2N"
 
 
 def test_parse_readme_lines_without_drop_and_err():

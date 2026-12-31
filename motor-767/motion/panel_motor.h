@@ -31,6 +31,15 @@
 #define MOTOR_STEP_FRAMES_MAX    100
 #define BENCH_SIM_TENSION        1
 
+/* 0: a reel alarm stops and latches only that reel. The other reel
+ * keeps running. Required for bench isolation while Reel 2 alarms
+ * either way it is wired.
+ * 1: either alarm stops and latches both reels. Set this to 1 before
+ * real film runs, so one drive fault cannot leave the other reel pulling. */
+#ifndef REEL_ALARMS_LINKED
+#define REEL_ALARMS_LINKED       0
+#endif
+
 typedef enum {
   MOTOR_DIR_FWD = 0,
   MOTOR_DIR_REV = 1
@@ -90,10 +99,18 @@ typedef struct {
   uint8_t debounced_down;
   uint32_t debounce_ms;
 
-  uint8_t fault_latched;
-  uint8_t alarm;
-  uint8_t alarm1;
-  uint8_t alarm2;
+  uint8_t fault_latched; /* either reel latched */
+  uint8_t alarm;         /* either reel latched; status line `alm` */
+  uint8_t alarm1;        /* raw PF14 level, 1 = pin high */
+  uint8_t alarm2;        /* raw PE4 level, 1 = pin high */
+  uint8_t lat1;
+  uint8_t lat2;
+  uint8_t alm1_on;
+  uint8_t alm2_on;
+  uint8_t alm1_invert;
+  uint8_t alm2_invert;
+  uint8_t reel1_pulses;
+  uint8_t reel2_pulses;
   uint8_t feed_wind;
   uint8_t takeup_wind;
   uint8_t wind_refuse;
@@ -140,6 +157,11 @@ void panel_motor_tick_alarms(panel_motor_t *m, uint8_t button_down,
 uint8_t panel_motor_request_wind(panel_motor_t *m, uint8_t seq,
                                  uint8_t feed_wind, uint8_t takeup_wind,
                                  uint8_t from_link);
+/* reel is 1 or 2. on 0 ignores that input. invert 1 means low = alarm.
+ * Turning a reel off clears its latch. RAM only; reboot restores on/normal. */
+void panel_motor_set_alarm_cfg(panel_motor_t *m, uint8_t reel, uint8_t on,
+                               uint8_t invert);
+const char *panel_motor_alarm_cfg_text(const panel_motor_t *m);
 uint8_t panel_motor_encode_wind_ack(const panel_motor_t *m, uint8_t *dst, uint8_t dst_cap);
 const char *panel_motor_wind_text(const panel_motor_t *m);
 

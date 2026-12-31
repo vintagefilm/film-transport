@@ -37,9 +37,9 @@ void Error_Handler(void);
 #define B1_GPIO_Port      GPIOC
 #define LD1_Pin           GPIO_PIN_0   /* green: fast blink = link, slow = waiting */
 #define LD1_GPIO_Port     GPIOB
-#define LD2_Pin           GPIO_PIN_7   /* blue, on while the motor is stepping */
+#define LD2_Pin           GPIO_PIN_7   /* blue, Reel 2 alarm latched */
 #define LD2_GPIO_Port     GPIOB
-#define LD3_Pin           GPIO_PIN_14  /* red, latched ALM */
+#define LD3_Pin           GPIO_PIN_14  /* red, Reel 1 alarm latched */
 #define LD3_GPIO_Port     GPIOB
 #define LINK_TX_Pin       GPIO_PIN_10  /* UART4_TX, CN8 pin 6, to panel RX */
 #define LINK_TX_GPIO_Port GPIOC

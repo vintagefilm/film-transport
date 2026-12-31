@@ -775,10 +775,11 @@ static void test_alarm_and_button(void)
 
   panel_motor_init(&m);
   panel_motor_tick(&m, 0u, 1u);
+  CHECK(m.lat1 == 1u);
+  CHECK(m.lat2 == 0u);
   CHECK(m.fault_latched == 1u);
-  CHECK(m.phase == MOTOR_PHASE_STOPPED);
-  CHECK(m.step_hz == 0u);
-  CHECK(m.pulses_enabled == 0u);
+  CHECK(m.alarm1 == 1u);
+  CHECK(m.reel1_pulses == 0u);
 
   for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
     panel_motor_tick(&m, 0u, 0u);
@@ -786,8 +787,8 @@ static void test_alarm_and_button(void)
   for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
     panel_motor_tick(&m, 1u, 0u);
   }
+  CHECK(m.lat1 == 0u);
   CHECK(m.fault_latched == 0u);
-  CHECK(m.step_hz == 0u);
 
   make_taut(&m);
   CHECK(m.fault_latched == 0u);
@@ -799,43 +800,35 @@ static void test_alarm_and_button(void)
 
   send_state(&m, LINK_TRANSPORT_PLAY, 0, 500u, LINK_PANEL_TENSION, 24u);
   panel_motor_tick(&m, 0u, 1u);
+  CHECK(m.lat1 == 1u);
+  CHECK(m.lat2 == 0u);
   CHECK(m.fault_latched == 1u);
-  CHECK(m.step_hz == 0u);
-  CHECK(m.pulses_enabled == 0u);
-  CHECK(m.phase == MOTOR_PHASE_STOPPED);
-  CHECK(m.step_hz + MOTOR_ACCEL_HZ_PER_MS < before);
+  CHECK(m.reel1_pulses == 0u);
+  CHECK(m.reel2_pulses == 1u);
+  CHECK(m.step_hz > 0u);
+  CHECK(before > 0u);
 
   for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
     panel_motor_tick(&m, 1u, 1u);
   }
-  CHECK(m.fault_latched == 1u);
+  CHECK(m.lat1 == 1u);
 
   for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
     panel_motor_tick(&m, 0u, 0u);
   }
-  CHECK(m.fault_latched == 1u);
-  CHECK(m.alarm == 0u);
+  CHECK(m.lat1 == 1u);
+  CHECK(m.alarm1 == 0u);
 
   for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
     panel_motor_tick(&m, 1u, 0u);
   }
+  CHECK(m.lat1 == 0u);
   CHECK(m.fault_latched == 0u);
-  CHECK(m.step_hz == 0u);
-  CHECK(m.pulses_enabled == 0u);
 
-  for (i = 0; i < 200u; i++) {
-    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
-    CHECK(m.step_hz == 0u);
-    CHECK(m.pulses_enabled == 0u);
-    CHECK(m.fault_latched == 0u);
-  }
-
-  tick_live(&m, LINK_TRANSPORT_STOP, LINK_PANEL_TENSION, 24u);
-  CHECK(m.local_hold == 0u);
-  CHECK(m.step_hz == 0u);
-  for (i = 0; i < 300u && m.step_hz == 0u; i++) {
+  for (i = 0; i < 300u && m.reel1_pulses == 0u; i++) {
     tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
   }
+  CHECK(m.reel1_pulses == 1u);
   CHECK(m.step_hz > 0u);
 
   /* B1 while the panel still says PLAY ramps to a stop and holds. */
@@ -1236,21 +1229,24 @@ static void test_wind_and_second_alarm(void)
   panel_motor_init(&m);
   panel_motor_tick_alarms(&m, 0u, 0u, 1u);
   CHECK(m.alarm2 == 1u);
-  CHECK(m.alarm == 1u);
+  CHECK(m.lat2 == 1u);
+  CHECK(m.lat1 == 0u);
   CHECK(m.fault_latched == 1u);
+  CHECK(m.alarm == 1u);
   for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
     panel_motor_tick_alarms(&m, 0u, 0u, 1u);
   }
   for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
     panel_motor_tick_alarms(&m, 1u, 0u, 1u);
   }
-  CHECK(m.fault_latched == 1u);
+  CHECK(m.lat2 == 1u);
   for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
     panel_motor_tick_alarms(&m, 0u, 0u, 0u);
   }
   for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
     panel_motor_tick_alarms(&m, 1u, 0u, 0u);
   }
+  CHECK(m.lat2 == 0u);
   CHECK(m.fault_latched == 0u);
 
   panel_motor_init(&m);
@@ -1258,6 +1254,71 @@ static void test_wind_and_second_alarm(void)
   CHECK(m.feed_wind == LINK_WIND_B);
   CHECK(m.takeup_wind == LINK_WIND_A);
   CHECK(m.wind_ack_accepted == 1u);
+}
+
+static void press_b1_alarms(panel_motor_t *m, uint8_t a1, uint8_t a2)
+{
+  uint32_t i;
+
+  for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
+    panel_motor_tick_alarms(m, 0u, a1, a2);
+  }
+  for (i = 0; i < MOTOR_BUTTON_DEBOUNCE_MS; i++) {
+    panel_motor_tick_alarms(m, 1u, a1, a2);
+  }
+}
+
+static void test_independent_alarm_config(void)
+{
+  panel_motor_t m;
+  uint32_t i;
+
+  panel_motor_init(&m);
+  CHECK(m.alm1_on == 1u);
+  CHECK(m.alm2_on == 1u);
+  CHECK(strcmp(panel_motor_alarm_cfg_text(&m), "1N2N") == 0);
+
+  make_taut(&m);
+  for (i = 0; i < 250u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.step_hz > 0u);
+
+  /* Reel 2 alarm stops only Reel 2. Reel 1 keeps pulsing. */
+  panel_motor_tick_alarms(&m, 0u, 0u, 1u);
+  CHECK(m.lat2 == 1u);
+  CHECK(m.lat1 == 0u);
+  CHECK(m.reel2_pulses == 0u);
+  CHECK(m.reel1_pulses == 1u);
+  CHECK(m.alarm2 == 1u);
+
+  /* B1 clears Reel 1 only when Reel 1 is OK. Reel 2 stays latched. */
+  panel_motor_tick_alarms(&m, 0u, 1u, 1u);
+  CHECK(m.lat1 == 1u);
+  press_b1_alarms(&m, 0u, 1u);
+  CHECK(m.lat1 == 0u);
+  CHECK(m.lat2 == 1u);
+
+  /* Invert: low means alarm. Raw high is OK, raw low latches. */
+  panel_motor_init(&m);
+  panel_motor_set_alarm_cfg(&m, 2u, 1u, 1u);
+  CHECK(strcmp(panel_motor_alarm_cfg_text(&m), "1N2I") == 0);
+  panel_motor_tick_alarms(&m, 0u, 0u, 1u);
+  CHECK(m.lat2 == 0u);
+  CHECK(m.alarm2 == 1u);
+  panel_motor_tick_alarms(&m, 0u, 0u, 0u);
+  CHECK(m.lat2 == 1u);
+  CHECK(m.alarm2 == 0u);
+
+  /* Off ignores the input and clears that reel's latch. */
+  panel_motor_set_alarm_cfg(&m, 2u, 0u, 1u);
+  CHECK(m.lat2 == 0u);
+  CHECK(strcmp(panel_motor_alarm_cfg_text(&m), "1N2X") == 0);
+  panel_motor_tick_alarms(&m, 0u, 0u, 0u);
+  CHECK(m.lat2 == 0u);
+  panel_motor_tick_alarms(&m, 0u, 1u, 0u);
+  CHECK(m.lat1 == 1u);
+  CHECK(m.lat2 == 0u);
 }
 
 int main(void)
@@ -1277,6 +1338,7 @@ int main(void)
   test_panel_rx();
   test_pwm_timing();
   test_wind_and_second_alarm();
+  test_independent_alarm_config();
 
   if (failures != 0) {
     fprintf(stderr, "%d check(s) failed\n", failures);

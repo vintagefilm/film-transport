@@ -13,7 +13,7 @@ their contracts:
 
 | Source | What the host copies |
 |---|---|
-| `motor-767/Core/Src/motor_hw.c` `motor_hw_log` | The 4 Hz status line (`LINK`/`WAIT`, transport, `dir`, `hz`, `rpm`, `frame`, `tension`, `lamp`, `alm`, `fault`, `drop`, `err`, `wind`, `alm1`, `alm2`) |
+| `motor-767/Core/Src/motor_hw.c` `motor_hw_log` | The 4 Hz status line (`LINK`/`WAIT`, transport, `dir`, `hz`, `rpm`, `frame`, `tension`, `lamp`, `alm`, `fault`, `drop`, `err`, `wind`, `alm1`, `alm2`, `lat1`, `lat2`, `acfg`) |
 | `motor-767/Core/Src/console.c` | USART3 bench commands: `help`, `?`, `enc`, `enc 1\|2\|3`, `enc stream` / `enc watch`, `enc stop`, `enc zero` |
 | `common/link_protocol.h` | v1 binary frames: `0xA5`, CRC-8 poly `0x07` init 0, little-endian. Types `0x10` `0x11` `0x12` `0x80` |
 

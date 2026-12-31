@@ -48,6 +48,9 @@ HELP_TEXT = (
     "  enc zero 1|2|3       zero one encoder\r\n"
     "  wind                 print feed/take-up A or B\r\n"
     "  wind A A             set feed and take-up wind, stopped only\r\n"
+    "  alm                  print reel alarm config\r\n"
+    "  alm 1|2 on|off|normal|invert\r\n"
+    "                       off ignores that input; invert: low = alarm\r\n"
     "  can status           CAN1 HAL state, bitrate, tx/rx, errors\r\n"
     "  can scan             Exit Motor Mode probe of IDs 0x01..0x10\r\n"
     "  can enable [id]      Enter Motor Mode, default id 0x01\r\n"
@@ -70,7 +73,7 @@ HELP_TEXT = (
     "MIT torque: t_ff=(int)((nm+10)*4096/20). 0 N.m is 0x800.\r\n"
 )
 
-BOOT_BANNER = "console: help | enc | wind | enc stream | enc stop | enc zero | can\r\n"
+BOOT_BANNER = "console: help | enc | wind | alm | enc stream | enc stop | enc zero | can\r\n"
 
 _ENCODER_LABELS = ("ENC1 (gate)", "ENC2 (dancer1)", "ENC3 (dancer2)")
 
@@ -128,6 +131,12 @@ class MockNucleoBackend(NucleoBackend):
         self._alarm = 0
         self._alm1 = 0
         self._alm2 = 0
+        self._lat1 = 0
+        self._lat2 = 0
+        self._alm1_on = 1
+        self._alm2_on = 1
+        self._alm1_invert = 0
+        self._alm2_invert = 0
         self._feed_wind = "A"
         self._takeup_wind = "A"
         self._fault = 0
@@ -347,6 +356,9 @@ class MockNucleoBackend(NucleoBackend):
                 wind=f"{self._feed_wind}{self._takeup_wind}",
                 alm1=self._alm1,
                 alm2=self._alm2,
+                lat1=self._lat1,
+                lat2=self._lat2,
+                acfg=self._acfg(),
             )
             self._latest = parse_status_line(raw)
             lines.append(ConsoleLine("rx", raw.strip()))
@@ -497,6 +509,9 @@ class MockNucleoBackend(NucleoBackend):
                 wind=f"{self._feed_wind}{self._takeup_wind}",
                 alm1=self._alm1,
                 alm2=self._alm2,
+                lat1=self._lat1,
+                lat2=self._lat2,
+                acfg=self._acfg(),
             )
         )
         assert parsed is not None
@@ -514,12 +529,31 @@ class MockNucleoBackend(NucleoBackend):
         self._latest = self._make_status()
         return TransportAck(True, f"wind ok {feed}{takeup}")
 
+    def _acfg(self) -> str:
+        def one(on: int, invert: int) -> str:
+            if not on:
+                return "X"
+            return "I" if invert else "N"
+
+        return f"1{one(self._alm1_on, self._alm1_invert)}2{one(self._alm2_on, self._alm2_invert)}"
+
+    def _alarm_active(self, raw: int, on: int, invert: int) -> int:
+        if not on:
+            return 0
+        if invert:
+            return 0 if raw else 1
+        return 1 if raw else 0
+
     def set_alarms(self, alm1: int, alm2: int) -> None:
         self._alm1 = 1 if alm1 else 0
         self._alm2 = 1 if alm2 else 0
-        self._alarm = 1 if (self._alm1 or self._alm2) else 0
-        if self._alarm:
-            self._fault = 1
+        if self._alarm_active(self._alm1, self._alm1_on, self._alm1_invert):
+            self._lat1 = 1
+        if self._alarm_active(self._alm2, self._alm2_on, self._alm2_invert):
+            self._lat2 = 1
+        self._alarm = 1 if (self._lat1 or self._lat2) else 0
+        self._fault = self._alarm
+        if self._lat1 and self._lat2:
             self._stop_transport()
         self._latest = self._make_status()
 
@@ -536,6 +570,8 @@ class MockNucleoBackend(NucleoBackend):
             return self._exec_can(rest)
         if cmd == "wind":
             return self._exec_wind(rest)
+        if cmd == "alm":
+            return self._exec_alm(rest)
         if cmd != "enc":
             return ["unknown command. type help\r\n"]
         if not rest:
@@ -587,6 +623,43 @@ class MockNucleoBackend(NucleoBackend):
             return ["usage: wind | wind A A | wind A B\r\n"]
         ack = self.set_wind(feed, takeup)
         return [ack.message + "\r\n"]
+
+    def _exec_alm(self, rest: list[str]) -> list[str]:
+        if rest:
+            if len(rest) != 2 or rest[0] not in ("1", "2") or rest[1] not in (
+                "on",
+                "off",
+                "normal",
+                "invert",
+            ):
+                return ["usage: alm | alm 1|2 on|off|normal|invert\r\n"]
+            reel, action = rest
+            if reel == "1":
+                if action == "on":
+                    self._alm1_on = 1
+                elif action == "off":
+                    self._alm1_on = 0
+                    self._lat1 = 0
+                elif action == "normal":
+                    self._alm1_invert = 0
+                else:
+                    self._alm1_invert = 1
+            else:
+                if action == "on":
+                    self._alm2_on = 1
+                elif action == "off":
+                    self._alm2_on = 0
+                    self._lat2 = 0
+                elif action == "normal":
+                    self._alm2_invert = 0
+                else:
+                    self._alm2_invert = 1
+            self._alarm = 1 if (self._lat1 or self._lat2) else 0
+            self._fault = self._alarm
+        return [
+            f"alm acfg={self._acfg()} lat1={self._lat1} lat2={self._lat2} "
+            f"alm1={self._alm1} alm2={self._alm2}\r\n"
+        ]
 
     def _exec_can(self, rest: list[str]) -> list[str]:
         """Short CAN1 replies so the bench card can be tried on the mock."""

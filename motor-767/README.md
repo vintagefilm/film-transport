@@ -124,21 +124,25 @@ On-board only:
 
 | Function | Pin | Level |
 |---|---|---|
-| B1 blue button | PC13 | pressed = high. Clears a latched ALM once both `PF14` and `PE4` are low, and ramp-stops a running shaft. The shaft stays stopped until the panel sends STOP (or PAUSE) and then a new run. |
+| B1 blue button | PC13 | pressed = high. Clears each reel latch whose alarm input currently reads OK. A reel still in alarm stays latched. With no latch, B1 ramp-stops a running shaft and holds until STOP or PAUSE. |
 | LD1 green | PB0 | Fast blink while the panel link is alive, slow blink while waiting for a `PANEL_STATE`. Active high. |
-| LD2 blue | PB7 | On while the motor is stepping |
-| LD3 red | PB14 | On while an ALM fault is latched |
+| LD2 blue | PB7 | On while Reel 2 alarm is latched. This replaces the earlier "stepping" use of LD2. |
+| LD3 red | PB14 | On while Reel 1 alarm is latched |
 | ST-LINK VCP | PD8 TX, PD9 RX (`USART3`, AF7) | 115200 8N1 |
 
 The console prints one status line about four times a second.
 Type `help` for the encoder and CAN1 bench commands.
 
 ```
-LINK PLAY     dir=FWD hz= 6000 rpm= 90.00 frame=12 tension=1 lamp=0 alm=0 fault=0 drop=0 err=0 wind=AA alm1=0 alm2=0
-WAIT STOP     dir=FWD hz=    0 rpm=  0.00 frame=0 tension=0 lamp=0 alm=0 fault=0 drop=0 err=0 wind=AA alm1=0 alm2=0
+LINK PLAY     dir=FWD hz= 6000 rpm= 90.00 frame=12 tension=1 lamp=0 alm=0 fault=0 drop=0 err=0 wind=AA alm1=0 alm2=0 lat1=0 lat2=0 acfg=1N2N
+WAIT STOP     dir=FWD hz=    0 rpm=  0.00 frame=0 tension=0 lamp=0 alm=0 fault=0 drop=0 err=0 wind=AA alm1=0 alm2=0 lat1=0 lat2=0 acfg=1N2N
 ```
 
-`wind` is feed then take-up (`AA`, `AB`, `BA`, `BB`). `alm` is 1 when either reel alarm is high. `alm1` is Reel 1, `alm2` is Reel 2.
+`wind` is feed then take-up (`AA`, `AB`, `BA`, `BB`). `alm1` and `alm2` are the raw pin levels (1 = pin high). `lat1` and `lat2` are the latched faults. `alm` and `fault` are 1 when either reel is latched. `acfg` is the alarm config, for example `1N2N`: `N` normal (high = alarm), `I` invert (low = alarm), `X` off.
+
+`REEL_ALARMS_LINKED` in `motion/panel_motor.h` defaults to 0, so a reel alarm stops and latches only that reel. Set it to 1 before real film runs, so one drive fault stops both reels.
+
+Console `alm` prints the config. `alm 2 invert` treats a low Reel 2 pin as alarm. `alm 2 off` ignores Reel 2. The setting is RAM only and returns to both on, normal, at reboot.
 
 `LINK` / `WAIT` is the panel link. `tension` is the simulated taut
 flag (not merely the panel's request). `lamp` is the preview lamp.
@@ -203,9 +207,10 @@ Bench rules (`BENCH_SIM_TENSION` is 1; there is no dancer input yet):
    latches the same way, even if the shaft has not started yet. Lamp
    off or tension back on does not resume that request. The tension
    timer starts again once the link is back.
-5. `PF14` or `PE4` high stops both reel timers on that tick (no ramp),
-   latches `fault`, and lights LD3. B1 clears the latch only after both
-   alarm pins are low again, and the motors stay stopped.
+5. With `REEL_ALARMS_LINKED` at 0, `PF14` stops and latches only Reel 1
+   (LD3) and `PE4` stops and latches only Reel 2 (LD2). The other reel
+   keeps running. B1 clears each latch whose input now reads OK. Set
+   `REEL_ALARMS_LINKED` to 1 before real film runs.
 6. B1 while the shaft is moving (or a step is queued) is a local
    ramp-stop. It holds through later PLAY frames until the panel sends
    STOP or PAUSE, so the next run is a new request.
@@ -376,7 +381,7 @@ Do not flash until Jo says so. Motor 24 V stays off for the first checks.
 5. With 24 V still off, send panel STOP / PLAY frames or use the panel.
    PLAY must not start pulses until tension is taut and the lamp is off.
 6. With 24 V on and the film clear, PLAY at 6 fps and 24 fps, then STOP.
-   Confirm direction, ramp, and LD2.
+   Confirm direction and ramp. LD2 is Reel 2's latched alarm, not stepping.
 7. Trip either reel alarm (`PF14` or `PE4`). LD3 must light and both
    TIM1 and TIM14 must stop on that tick. B1 clears the latch only after
    both alarm pins are low.

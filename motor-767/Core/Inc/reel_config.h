@@ -29,4 +29,7 @@
 #define REEL_WIND_A  0u
 #define REEL_WIND_B  1u
 
+/* REEL_ALARMS_LINKED lives in motion/panel_motor.h. Default 0 isolates
+ * the reels for bench testing. Set it to 1 before real film runs. */
+
 #endif /* REEL_CONFIG_H */

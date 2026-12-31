@@ -147,8 +147,8 @@ These are configured in `motor-767.ioc`. They are not free for a new assignment.
 |---|---|---|
 | `PC13` | GPIO input, no pull | B1 user button, active high. On the board, not a Zio signal in UM1974 Table 19. |
 | `PB0` | GPIO output | LD1 green. Also **`CN10-31`** (D33) in UM1974 Table 19, with `SB120` ON tying the LED to `PB0`. Do not reuse `CN10-31`. |
-| `PB7` | GPIO output | LD2 blue (`SB139` ON). Not a Zio pin in UM1974 Table 19. |
-| `PB14` | GPIO output | LD3 red (`SB118` ON). Not a Zio pin in UM1974 Table 19. |
+| `PB7` | GPIO output | LD2 blue (`SB139` ON). Reel 2 alarm latched. This replaces the earlier use of LD2 as "motor stepping". Not a Zio pin in UM1974 Table 19. |
+| `PB14` | GPIO output | LD3 red (`SB118` ON). Reel 1 alarm latched. Not a Zio pin in UM1974 Table 19. |
 | `PD8` | `USART3_TX` AF7 | ST-LINK VCP TX. CubeMX label is `STLK_RX` (the ST-LINK side). `SB5`/`SB6` ON. |
 | `PD9` | `USART3_RX` AF7 | ST-LINK VCP RX. CubeMX label is `STLK_TX`. |
 | `PH0` | HSE bypass, 8 MHz from ST-LINK MCO | Clock input. Not a GPIO. |

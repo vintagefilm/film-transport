@@ -13,6 +13,8 @@ extern UART_HandleTypeDef huart3;
 static uint32_t timclk_hz;
 static uint32_t tim14clk_hz;
 static uint8_t pwm_on;
+static uint8_t pwm1_on;
+static uint8_t pwm2_on;
 static uint16_t prog_psc;
 static uint16_t prog_arr;
 static uint16_t prog_ccr;
@@ -111,21 +113,39 @@ static void pwm_blank_next(void)
   hw_blank = 1u;
 }
 
-static void pwm_stop(void)
+static void pwm_stop_reel1(void)
 {
-  if (!pwm_on && !hw_cut) {
+  if (!pwm1_on && !hw_cut) {
     return;
   }
   __HAL_TIM_DISABLE_IT(&htim1, TIM_IT_UPDATE);
   (void)HAL_TIM_PWM_Stop(&htim1, TIM_CHANNEL_1);
-  (void)HAL_TIM_PWM_Stop(&htim14, TIM_CHANNEL_1);
   __HAL_TIM_MOE_DISABLE_UNCONDITIONALLY(&htim1);
+  pwm1_on = 0u;
+  pul_released_pin(PUL_GPIO_Port, PUL_Pin);
+}
+
+static void pwm_stop_reel2(void)
+{
+  if (!pwm2_on) {
+    return;
+  }
+  __HAL_TIM_DISABLE_IT(&htim14, TIM_IT_UPDATE);
+  (void)HAL_TIM_PWM_Stop(&htim14, TIM_CHANNEL_1);
+  pwm2_on = 0u;
+  pul_released_pin(PUL2_GPIO_Port, PUL2_Pin);
+}
+
+static void pwm_stop(void)
+{
+  if (!pwm_on && !pwm1_on && !pwm2_on && !hw_cut) {
+    return;
+  }
+  pwm_stop_reel1();
+  pwm_stop_reel2();
   pwm_on = 0u;
   hw_cut = 0u;
   hw_blank = 0u;
-  /* Back to GPIO open-drain, ODR high, so the opto is off. */
-  pul_released_pin(PUL_GPIO_Port, PUL_Pin);
-  pul_released_pin(PUL2_GPIO_Port, PUL2_Pin);
 }
 
 static void pwm_program_one(TIM_HandleTypeDef *htim, const motor_pwm_timing_t *t,
@@ -148,16 +168,6 @@ static void pwm_program_one(TIM_HandleTypeDef *htim, const motor_pwm_timing_t *t
   *ccr_out = ccr;
 }
 
-static void pwm_program(const motor_pwm_timing_t *t1, const motor_pwm_timing_t *t2,
-                        uint8_t starting)
-{
-  if (starting) {
-    __HAL_TIM_DISABLE_IT(&htim1, TIM_IT_UPDATE);
-  }
-  pwm_program_one(&htim1, t1, &prog_psc, &prog_arr, &prog_ccr, starting);
-  pwm_program_one(&htim14, t2, &prog2_psc, &prog2_arr, &prog2_ccr, starting);
-}
-
 static void pwm_config_channel(TIM_HandleTypeDef *htim, uint16_t pulse)
 {
   TIM_OC_InitTypeDef oc = {0};
@@ -175,28 +185,45 @@ static void pwm_config_channel(TIM_HandleTypeDef *htim, uint16_t pulse)
   __HAL_TIM_ENABLE_OCxPRELOAD(htim, TIM_CHANNEL_1);
 }
 
-static void pwm_start(const motor_pwm_timing_t *t1, const motor_pwm_timing_t *t2)
+static void pwm_start_reel1(const motor_pwm_timing_t *t1)
 {
-  pwm_config_channel(&htim1, t1->ccr);
-  pwm_config_channel(&htim14, t2->ccr);
-
-  pwm_program(t1, t2, 1u);
-  pul_pwm_pin(PUL_GPIO_Port, PUL_Pin, GPIO_AF1_TIM1);
-  pul_pwm_pin(PUL2_GPIO_Port, PUL2_Pin, GPIO_AF9_TIM14);
-  if (HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1) != HAL_OK) {
-    Error_Handler();
+  if (pwm1_on) {
+    return;
   }
-  if (HAL_TIM_PWM_Start(&htim14, TIM_CHANNEL_1) != HAL_OK) {
+  pwm_config_channel(&htim1, t1->ccr);
+  pwm_program_one(&htim1, t1, &prog_psc, &prog_arr, &prog_ccr, 1u);
+  pul_pwm_pin(PUL_GPIO_Port, PUL_Pin, GPIO_AF1_TIM1);
+  if (HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1) != HAL_OK) {
     Error_Handler();
   }
   __HAL_TIM_CLEAR_FLAG(&htim1, TIM_FLAG_UPDATE);
   HAL_NVIC_SetPriority(TIM1_UP_TIM10_IRQn, 6, 0);
   HAL_NVIC_EnableIRQ(TIM1_UP_TIM10_IRQn);
   __HAL_TIM_ENABLE_IT(&htim1, TIM_IT_UPDATE);
-  pwm_on = 1u;
-  if (hw_budget == 1u) {
-    pwm_blank_next();
+  pwm1_on = 1u;
+  /* TIM1 owns the pulse count while it runs. */
+  __HAL_TIM_DISABLE_IT(&htim14, TIM_IT_UPDATE);
+}
+
+static void pwm_start_reel2(const motor_pwm_timing_t *t2)
+{
+  if (pwm2_on) {
+    return;
   }
+  pwm_config_channel(&htim14, t2->ccr);
+  pwm_program_one(&htim14, t2, &prog2_psc, &prog2_arr, &prog2_ccr, 1u);
+  pul_pwm_pin(PUL2_GPIO_Port, PUL2_Pin, GPIO_AF9_TIM14);
+  if (HAL_TIM_PWM_Start(&htim14, TIM_CHANNEL_1) != HAL_OK) {
+    Error_Handler();
+  }
+  /* Reel 2 counts the STEP budget only while Reel 1 is stopped. */
+  if (!pwm1_on) {
+    __HAL_TIM_CLEAR_FLAG(&htim14, TIM_FLAG_UPDATE);
+    HAL_NVIC_SetPriority(TIM8_TRG_COM_TIM14_IRQn, 6, 0);
+    HAL_NVIC_EnableIRQ(TIM8_TRG_COM_TIM14_IRQn);
+    __HAL_TIM_ENABLE_IT(&htim14, TIM_IT_UPDATE);
+  }
+  pwm2_on = 1u;
 }
 
 void motor_hw_init(void)
@@ -207,6 +234,8 @@ void motor_hw_init(void)
   timclk_hz = timer_clock_hz(1);
   tim14clk_hz = timer_clock_hz(0);
   pwm_on = 0u;
+  pwm1_on = 0u;
+  pwm2_on = 0u;
   hw_pos = 0;
   hw_dir = MOTOR_DIR_FWD;
   pul_released_pin(PUL_GPIO_Port, PUL_Pin);
@@ -261,7 +290,10 @@ uint8_t motor_hw_step_done(void)
 
 void motor_hw_tim_period_elapsed(TIM_HandleTypeDef *htim)
 {
-  if (htim->Instance != TIM1 || !pwm_on) {
+  uint8_t from_reel1 = (htim->Instance == TIM1 && pwm1_on) ? 1u : 0u;
+  uint8_t from_reel2 = (htim->Instance == TIM14 && pwm2_on && !pwm1_on) ? 1u : 0u;
+
+  if (!from_reel1 && !from_reel2) {
     return;
   }
   hw_pulses++;
@@ -274,8 +306,12 @@ void motor_hw_tim_period_elapsed(TIM_HandleTypeDef *htim)
     pwm_blank_next();
   }
   if (hw_budget != 0u && hw_pulses >= hw_budget) {
-    __HAL_TIM_MOE_DISABLE_UNCONDITIONALLY(&htim1);
-    (void)HAL_TIM_PWM_Stop(&htim14, TIM_CHANNEL_1);
+    if (pwm1_on) {
+      __HAL_TIM_MOE_DISABLE_UNCONDITIONALLY(&htim1);
+    }
+    if (pwm2_on) {
+      (void)HAL_TIM_PWM_Stop(&htim14, TIM_CHANNEL_1);
+    }
     hw_cut = 1u;
     hw_step_done = 1u;
   }
@@ -295,6 +331,8 @@ void motor_hw_emergency_stop(void)
   HAL_GPIO_WritePin(DIR_GPIO_Port, DIR_Pin, GPIO_PIN_SET);
   HAL_GPIO_WritePin(DIR2_GPIO_Port, DIR2_Pin, GPIO_PIN_SET);
   pwm_on = 0u;
+  pwm1_on = 0u;
+  pwm2_on = 0u;
   hw_cut = 0u;
   hw_blank = 0u;
 }
@@ -326,7 +364,8 @@ void motor_hw_watchdog_refresh(void)
 
 void motor_hw_apply(const panel_motor_t *motor)
 {
-  uint8_t want_pulses = motor->pulses_enabled;
+  uint8_t want1 = motor->reel1_pulses;
+  uint8_t want2 = motor->reel2_pulses;
   uint32_t hz = motor->step_hz;
 
   if (hw_cut) {
@@ -340,53 +379,79 @@ void motor_hw_apply(const panel_motor_t *motor)
     hw_pulses = 0u;
   }
 
-  /* A STEP stays on the timers until the TIM1 update IRQ hits the budget. */
+  /* A STEP stays on the running reel's timer until the budget IRQ. */
   if (motor->step_active && budget_armed && !hw_step_done && !hw_cut) {
-    want_pulses = 1u;
+    if (!motor->lat1) {
+      want1 = 1u;
+    }
+    if (!motor->lat2) {
+      want2 = 1u;
+    }
     if (hz < MOTOR_MIN_STEP_HZ) {
       hz = MOTOR_MIN_STEP_HZ;
     }
   }
   if (hw_step_done || hw_cut) {
-    want_pulses = 0u;
+    want1 = 0u;
+    want2 = 0u;
   }
 
-  /* Direction is changed only while pulses are held off (DIR_SETUP,
-   * at least 1 ms, which covers the drive's 5 us). Both reels. */
-  if (!want_pulses) {
-    if (motor->dir_asserted) {
-      dir_drive(motor);
-    } else {
-      dir_release_both();
-    }
-    pwm_stop();
+  /* Direction is changed only while that reel's pulses are held off. */
+  if (motor->dir_asserted) {
+    dir_drive(motor);
+  } else {
+    dir_release_both();
+  }
+
+  if (!want1 && pwm1_on) {
+    pwm_stop_reel1();
+  }
+  if (!want2 && pwm2_on) {
+    pwm_stop_reel2();
+  }
+  if (!want1 && !want2) {
+    pwm_on = 0u;
+    hw_blank = 0u;
   } else {
     motor_pwm_timing_t timing1;
     motor_pwm_timing_t timing2;
     if (motor_pwm_1mhz_timing(timclk_hz, hz, &timing1) != 0 ||
         motor_pwm_1mhz_timing(tim14clk_hz, hz, &timing2) != 0) {
       pwm_stop();
-    } else if (!pwm_on) {
-      if (motor->step_active && motor->step_goal > 0u && !budget_armed) {
+    } else {
+      if (motor->step_active && motor->step_goal > 0u && !budget_armed &&
+          !pwm1_on && !pwm2_on) {
         hw_pulses = 0u;
         hw_budget = motor->step_goal;
         budget_armed = 1u;
         hw_step_done = 0u;
         hw_blank = 0u;
       }
-      pwm_start(&timing1, &timing2);
-    } else if (timing1.psc != prog_psc || timing1.arr != prog_arr ||
-               (hw_blank ? (prog_ccr != 0u) : (timing1.ccr != prog_ccr)) ||
-               timing2.psc != prog2_psc || timing2.arr != prog2_arr ||
-               (hw_blank ? (prog2_ccr != 0u) : (timing2.ccr != prog2_ccr))) {
-      pwm_program(&timing1, &timing2, 0u);
+      if (want1 && !pwm1_on) {
+        pwm_start_reel1(&timing1);
+      } else if (want1 && pwm1_on &&
+                 (timing1.psc != prog_psc || timing1.arr != prog_arr ||
+                  (hw_blank ? (prog_ccr != 0u) : (timing1.ccr != prog_ccr)))) {
+        pwm_program_one(&htim1, &timing1, &prog_psc, &prog_arr, &prog_ccr, 0u);
+      }
+      if (want2 && !pwm2_on) {
+        pwm_start_reel2(&timing2);
+      } else if (want2 && pwm2_on &&
+                 (timing2.psc != prog2_psc || timing2.arr != prog2_arr ||
+                  (hw_blank ? (prog2_ccr != 0u) : (timing2.ccr != prog2_ccr)))) {
+        pwm_program_one(&htim14, &timing2, &prog2_psc, &prog2_arr, &prog2_ccr, 0u);
+      }
+      pwm_on = (pwm1_on || pwm2_on) ? 1u : 0u;
+      if (hw_budget == 1u && !hw_blank) {
+        pwm_blank_next();
+      }
     }
   }
 
-  HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin,
-                    want_pulses ? GPIO_PIN_SET : GPIO_PIN_RESET);
   HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin,
-                    motor->fault_latched ? GPIO_PIN_SET : GPIO_PIN_RESET);
+                    motor->lat1 ? GPIO_PIN_SET : GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin,
+                    motor->lat2 ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }
 
 void motor_hw_heartbeat(uint32_t now_ms, uint8_t link_alive)
@@ -415,7 +480,7 @@ void motor_hw_log(const panel_motor_t *motor, uint32_t now_ms, uint32_t rx_drop,
 
   rpm = motor_hz_to_rpm_x100(motor->step_hz, MOTOR_PULSES_PER_REV);
   n = snprintf((char *)log_buf, sizeof log_buf,
-               "%-4s %-8s dir=%s hz=%5lu rpm=%3lu.%02lu frame=%ld tension=%u lamp=%u alm=%u fault=%u drop=%lu err=%lu wind=%s alm1=%u alm2=%u\r\n",
+               "%-4s %-8s dir=%s hz=%5lu rpm=%3lu.%02lu frame=%ld tension=%u lamp=%u alm=%u fault=%u drop=%lu err=%lu wind=%s alm1=%u alm2=%u lat1=%u lat2=%u acfg=%s\r\n",
                motor->link_alive ? "LINK" : "WAIT",
                panel_motor_transport_name(motor->transport),
                (motor->dir == MOTOR_DIR_REV) ? "REV" : "FWD",
@@ -431,7 +496,10 @@ void motor_hw_log(const panel_motor_t *motor, uint32_t now_ms, uint32_t rx_drop,
                (unsigned long)rx_err,
                panel_motor_wind_text(motor),
                (unsigned)motor->alarm1,
-               (unsigned)motor->alarm2);
+               (unsigned)motor->alarm2,
+               (unsigned)motor->lat1,
+               (unsigned)motor->lat2,
+               panel_motor_alarm_cfg_text(motor));
   if (n > 0) {
     (void)HAL_UART_Transmit_IT(&huart3, log_buf, (uint16_t)n);
   }

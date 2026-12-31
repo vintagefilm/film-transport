@@ -32,13 +32,10 @@ _STATUS_RE = re.compile(
     rf"lamp=\s*(?P<lamp>\d+)\s+"
     rf"alm=\s*(?P<alarm>\d+)\s+"
     rf"fault=\s*(?P<fault>\d+)"
-    rf"(?:\s+drop=\s*(?P<drop>\d+))?"
-    rf"(?:\s+err=\s*(?P<err>\d+))?"
-    rf"(?:\s+wind=(?P<wind>AA|AB|BA|BB))?"
-    rf"(?:\s+alm1=\s*(?P<alm1>\d+))?"
-    rf"(?:\s+alm2=\s*(?P<alm2>\d+))?"
-    rf"\s*$"
+    rf"(?P<tail>(?:\s+\S+)*)\s*$"
 )
+
+_TAIL_RE = re.compile(r"([A-Za-z][A-Za-z0-9_]*)=(\S+)")
 
 _ENCODER_RE = re.compile(
     r"^(?P<label>ENC[123] \([^)]+\))\s+"
@@ -68,6 +65,9 @@ class ScannerStatus:
     wind: str = "AA"
     alm1: int = 0
     alm2: int = 0
+    lat1: int = 0
+    lat2: int = 0
+    acfg: str = ""
     raw: str = ""
 
     @property
@@ -110,12 +110,17 @@ def parse_status_line(text: str) -> ScannerStatus | None:
     match = _STATUS_RE.match(text.strip())
     if match is None:
         return None
-    drop = match.group("drop")
-    err = match.group("err")
+    tail = dict(_TAIL_RE.findall(match.group("tail") or ""))
+    drop = tail.get("drop")
+    err = tail.get("err")
     alarm = int(match.group("alarm"))
-    alm1 = match.group("alm1")
-    alm2 = match.group("alm2")
-    wind = match.group("wind") or "AA"
+    alm1 = tail.get("alm1")
+    alm2 = tail.get("alm2")
+    lat1 = tail.get("lat1")
+    lat2 = tail.get("lat2")
+    wind = tail.get("wind") or "AA"
+    if wind not in ("AA", "AB", "BA", "BB"):
+        wind = "AA"
     return ScannerStatus(
         link=match.group("link"),
         transport=match.group("transport"),
@@ -127,11 +132,14 @@ def parse_status_line(text: str) -> ScannerStatus | None:
         lamp=int(match.group("lamp")),
         alarm=alarm,
         fault=int(match.group("fault")),
-        drop=int(drop) if drop is not None else None,
-        err=int(err) if err is not None else None,
+        drop=int(drop) if drop is not None and drop.isdigit() else None,
+        err=int(err) if err is not None and err.isdigit() else None,
         wind=wind,
-        alm1=int(alm1) if alm1 is not None else alarm,
-        alm2=int(alm2) if alm2 is not None else 0,
+        alm1=int(alm1) if alm1 is not None and alm1.isdigit() else alarm,
+        alm2=int(alm2) if alm2 is not None and alm2.isdigit() else 0,
+        lat1=int(lat1) if lat1 is not None and lat1.isdigit() else 0,
+        lat2=int(lat2) if lat2 is not None and lat2.isdigit() else 0,
+        acfg=tail.get("acfg", ""),
         raw=text.strip(),
     )
 
@@ -169,6 +177,9 @@ def format_status_line(
     wind: str = "AA",
     alm1: int | None = None,
     alm2: int = 0,
+    lat1: int = 0,
+    lat2: int = 0,
+    acfg: str = "1N2N",
 ) -> str:
     """Reproduce ``motor_hw_log``'s ``snprintf``, including padding.
 
@@ -182,7 +193,8 @@ def format_status_line(
         f"rpm={whole:3d}.{frac:02d} frame={frame} "
         f"tension={tension} lamp={lamp} alm={alarm} fault={fault} "
         f"drop={drop} err={err} wind={wind} "
-        f"alm1={alarm if alm1 is None else alm1} alm2={alm2}\r\n"
+        f"alm1={alarm if alm1 is None else alm1} alm2={alm2} "
+        f"lat1={lat1} lat2={lat2} acfg={acfg}\r\n"
     )
 
 

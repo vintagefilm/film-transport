@@ -36,7 +36,7 @@ static uint32_t fast_hz(const panel_motor_t *m)
 static uint8_t motion_allowed(const panel_motor_t *m)
 {
   return (m->link_alive && m->tension_taut && !m->lamp &&
-          !m->fault_latched && !m->local_hold && !m->link_hold &&
+          !(m->lat1 && m->lat2) && !m->local_hold && !m->link_hold &&
           !m->interlock_hold) ? 1u : 0u;
 }
 
@@ -48,6 +48,8 @@ void panel_motor_init(panel_motor_t *m)
   m->dir = MOTOR_DIR_FWD;
   m->feed_wind = LINK_WIND_A;
   m->takeup_wind = LINK_WIND_A;
+  m->alm1_on = 1u;
+  m->alm2_on = 1u;
   m->phase = MOTOR_PHASE_STOPPED;
   m->transport = LINK_TRANSPORT_STOP;
   m->committed_transport = LINK_TRANSPORT_STOP;
@@ -158,7 +160,7 @@ static void apply_step(panel_motor_t *m, uint8_t seq, int8_t frames)
   }
   /* Lamp, fault, a dead link, or tension that is not yet taut: the
    * press is dropped, not saved across the wind-up. */
-  if (m->fault_latched || m->lamp || !m->link_alive || !m->tension_taut ||
+  if ((m->lat1 && m->lat2) || m->lamp || !m->link_alive || !m->tension_taut ||
       m->link_hold || m->interlock_hold) {
     return;
   }
@@ -269,14 +271,85 @@ const char *panel_motor_wind_text(const panel_motor_t *m)
   return text;
 }
 
+static uint8_t alarm_active(uint8_t raw_high, uint8_t on, uint8_t invert)
+{
+  if (!on) {
+    return 0u;
+  }
+  if (invert) {
+    return raw_high ? 0u : 1u;
+  }
+  return raw_high ? 1u : 0u;
+}
+
+static void refresh_fault(panel_motor_t *m)
+{
+  m->fault_latched = (m->lat1 || m->lat2) ? 1u : 0u;
+  /* Status `alm` is either latched fault, not the raw pin level. */
+  m->alarm = m->fault_latched;
+}
+
 static void hard_stop(panel_motor_t *m)
 {
-  m->fault_latched = 1u;
   m->step_hz = 0u;
   m->pulse_acc = 0u;
   m->phase = MOTOR_PHASE_STOPPED;
   m->setup_left = 0u;
+  m->reel1_pulses = 0u;
+  m->reel2_pulses = 0u;
   cancel_step(m);
+}
+
+static void latch_reels(panel_motor_t *m, uint8_t active1, uint8_t active2)
+{
+#if REEL_ALARMS_LINKED
+  if (active1 || active2) {
+    m->lat1 = 1u;
+    m->lat2 = 1u;
+  }
+#else
+  if (active1) {
+    m->lat1 = 1u;
+  }
+  if (active2) {
+    m->lat2 = 1u;
+  }
+#endif
+  refresh_fault(m);
+  if (m->lat1 && m->lat2) {
+    hard_stop(m);
+  }
+}
+
+void panel_motor_set_alarm_cfg(panel_motor_t *m, uint8_t reel, uint8_t on,
+                               uint8_t invert)
+{
+  if (reel == 1u) {
+    m->alm1_on = on ? 1u : 0u;
+    m->alm1_invert = invert ? 1u : 0u;
+    if (!m->alm1_on) {
+      m->lat1 = 0u;
+    }
+  } else if (reel == 2u) {
+    m->alm2_on = on ? 1u : 0u;
+    m->alm2_invert = invert ? 1u : 0u;
+    if (!m->alm2_on) {
+      m->lat2 = 0u;
+    }
+  }
+  refresh_fault(m);
+}
+
+const char *panel_motor_alarm_cfg_text(const panel_motor_t *m)
+{
+  static char text[5];
+
+  text[0] = '1';
+  text[1] = !m->alm1_on ? 'X' : (m->alm1_invert ? 'I' : 'N');
+  text[2] = '2';
+  text[3] = !m->alm2_on ? 'X' : (m->alm2_invert ? 'I' : 'N');
+  text[4] = '\0';
+  return text;
 }
 
 static void update_link(panel_motor_t *m)
@@ -338,12 +411,29 @@ static uint8_t debounce(panel_motor_t *m, uint8_t button_down)
 
 static void on_press(panel_motor_t *m)
 {
-  if (m->fault_latched) {
-    if (!m->alarm) {
-      m->fault_latched = 0u;
+  uint8_t active1 = alarm_active(m->alarm1, m->alm1_on, m->alm1_invert);
+  uint8_t active2 = alarm_active(m->alarm2, m->alm2_on, m->alm2_invert);
+
+  if (m->lat1 || m->lat2) {
+#if REEL_ALARMS_LINKED
+    if (!active1 && !active2) {
+      m->lat1 = 0u;
+      m->lat2 = 0u;
+      refresh_fault(m);
       m->local_hold = 1u;
       cancel_step(m);
     }
+#else
+    /* Clear each reel whose input now reads OK. A reel still in alarm
+     * stays latched. The cleared reel may run again on the next tick. */
+    if (m->lat1 && !active1) {
+      m->lat1 = 0u;
+    }
+    if (m->lat2 && !active2) {
+      m->lat2 = 0u;
+    }
+    refresh_fault(m);
+#endif
     return;
   }
   if (m->phase != MOTOR_PHASE_STOPPED || m->step_hz > 0u ||
@@ -367,7 +457,7 @@ static void resolve(panel_motor_t *m, want_t *w)
   w->dir = m->dir;
   w->transport = LINK_TRANSPORT_STOP;
 
-  if (m->fault_latched || m->lamp || !m->link_alive || !m->tension_req ||
+  if ((m->lat1 && m->lat2) || m->lamp || !m->link_alive || !m->tension_req ||
       m->local_hold || m->link_hold || m->interlock_hold) {
     cancel_step(m);
   }
@@ -639,8 +729,13 @@ static void publish(panel_motor_t *m)
 {
   uint32_t fps;
 
-  m->pulses_enabled = (m->step_hz > 0u && !m->fault_latched &&
-                       !(m->use_hw_pulses && m->hw_step_done)) ? 1u : 0u;
+  {
+    uint8_t moving = (m->step_hz > 0u &&
+                      !(m->use_hw_pulses && m->hw_step_done)) ? 1u : 0u;
+    m->reel1_pulses = (moving && !m->lat1) ? 1u : 0u;
+    m->reel2_pulses = (moving && !m->lat2) ? 1u : 0u;
+    m->pulses_enabled = (m->reel1_pulses || m->reel2_pulses) ? 1u : 0u;
+  }
   m->dir_asserted = (m->phase != MOTOR_PHASE_STOPPED) ? 1u : 0u;
   {
     int32_t rel = m->pulse_pos - m->frame_origin;
@@ -694,10 +789,9 @@ void panel_motor_tick_alarms(panel_motor_t *m, uint8_t button_down,
   m->time_ms++;
   m->alarm1 = alarm1_high ? 1u : 0u;
   m->alarm2 = alarm2_high ? 1u : 0u;
-  m->alarm = (m->alarm1 || m->alarm2) ? 1u : 0u;
-  if (m->alarm) {
-    hard_stop(m);
-  }
+  latch_reels(m,
+              alarm_active(m->alarm1, m->alm1_on, m->alm1_invert),
+              alarm_active(m->alarm2, m->alm2_on, m->alm2_invert));
 
   update_link(m);
   update_tension(m);
@@ -710,9 +804,11 @@ void panel_motor_tick_alarms(panel_motor_t *m, uint8_t button_down,
     m->local_hold = 0u;
   }
 
-  if (m->fault_latched) {
+  if (m->lat1 && m->lat2) {
     m->step_hz = 0u;
     m->pulses_enabled = 0u;
+    m->reel1_pulses = 0u;
+    m->reel2_pulses = 0u;
     m->phase = MOTOR_PHASE_STOPPED;
     publish(m);
     return;
