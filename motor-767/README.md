@@ -57,29 +57,64 @@ pulses).
 |---|---|---|---|---|---|
 | Reel 1 PUL- | PE9 `TIM1_CH1` | CN10 pin 4 | J1-13 | PUL- | AF open-drain, no pull |
 | Reel 1 DIR- | PF13 | CN10 pin 2 | J1-15 | DIR- | output open-drain, no pull |
-| Reel 1 ALM | PF14 | CN10 pin 8 | J1-18 | see below | input, pull-up |
+| Reel 1 ALM+ | PF14 | CN10 pin 8 | — | ALM+, drive plug pin 5, purple | input, pull-up, high = alarm |
+| Reel 1 ALM- | GND | CN10 pin 5 | — | ALM-, drive plug pin 6, black. Not the star-ground landing. | ground |
 | Reel 2 PUL- | PF9 `TIM14_CH1` | CN9 pin 28 | — | PUL- | AF open-drain, no pull |
 | Reel 2 DIR- | PE3 | CN9 pin 22 | — | DIR- | output open-drain, no pull |
-| Reel 2 ALM+ | PE4 | CN9 pin 16 | — | plug pin 5 | input, pull-up, high = alarm |
-| Reel 2 ALM- | GND | CN9 pin 12 | — | plug pin 6 | ground |
-| +5 V | — | — | — | PUL+ and DIR+ on External +5V WAGO, not `CN8-9` | common anode |
-| GND | GND | F767 Motherboard `J12-2` | — | Star GND WAGO. Chart does not give a Zio number for `J12-2` | |
+| Reel 2 ALM+ | PE4 | CN9 pin 16 | — | ALM+, drive plug pin 5, purple | input, pull-up, high = alarm |
+| Reel 2 ALM- | GND | CN9 pin 12 | — | ALM-, drive plug pin 6, black. Not the star-ground landing. | ground |
+| +5 V | — | — | — | PUL+ and DIR+ on External +5V WAGO, not `CN8-9`. Open check: confirm the physical 5 V source on each reel. | common anode |
+| GND | GND | CN7 pin 8 | — | FITTED Jan 1, 2027, 2:37-2:42 PM PT. Star GND WAGO to NUCLEO-F767ZI `CN7-8`. `PINOUT.md` lists `CN7-8` as GND. This replaces the old `J12-2` route on the abandoned carrier. JC-25-5 5 V `-V` and 24 V PSU `-V` go to Star GND WAGO. The 24 V tie was confirmed at 2:48 PM PT as the CAN1 common reference. The 40 V PSU `-V` is still untied. | |
 
-Join Star GND WAGO to the drive and the Nucleo. The open-drain pins
-only sink; External +5V WAGO pulls the opto LED. Do not enable the
-internal pull-ups on PUL or DIR, and do not switch those pins to
-push-pull.
+The open-drain pins only sink; External +5V WAGO pulls the opto LED.
+Do not enable the internal pull-ups on PUL or DIR, and do not switch
+those pins to push-pull. Open check: confirm the `PE9`, `PF13`, `PF9`,
+and `PE3` GPIO configs have no internal pull-up. Those pins see 5 V
+through the drive opto when released.
 
-SBL-WIR-012 v2.0 replaces the old `CN10-5` / `CN7-8` ground tie with
-Star GND WAGO to F767 Motherboard `J12-2`. `CN10-5` remains the
-inner-row GND on UM1974 Table 19. `CN10-9` is `PC2`, not ground.
+Joanne confirmed on Jan 1, 2027 at 2:37-2:42 PM PT that the
+single-point star ground is fitted and the machine works normally.
+FITTED: JC-25-5 5 V `-V` to Star GND WAGO; Star GND WAGO to
+NUCLEO-F767ZI `CN7-8` GND. `PINOUT.md` lists `CN7-8` as GND. That tie
+replaces the old `J12-2` route on the abandoned carrier. Chart `W009`
+still names F767 Motherboard `J12-2`.
 
-On the bench the ALM pair at the motor plug is swapped from the first
-drawing: **plug pin 6 goes to CN10 pin 8** (`PF14`, chart `W022`) and
-**plug pin 5 (`ALM+`) goes to Star GND WAGO** (chart `W023`; this was
-`CN10-5`). With that wiring the pin is low while the
-drive is healthy and high when it latches a fault (open collector,
-internal pull-up). The firmware treats **high as fault**.
+Joanne confirmed at 2:48 PM PT on Jan 1, 2027 that the 24 V PSU `-V`
+is wired to Star GND WAGO. That tie is FITTED. It is the CAN1 common
+reference between the GL60 II and the `SN65HVD230`. The earlier
+2:43 PM PT note that this tie was not fitted is superseded. The star
+now has 5 V `-V`, 24 V `-V`, and the `CN7-8` Nucleo GND.
+
+The 40 V PSU `-V` is not tied to the star for now. The lamp driver's
+signal grounds will tie it later. Do not add a second tie. Motor
+power returns go straight to their own PSU: reel drive Power 2 GND
+to the 40 V `-V`, and tension motor XT30 pin 2 to the 24 V `-V`.
+
+Before that fit, Joanne metered at 2:30 PM PT: no continuity and no
+voltage difference between the JC-25-5 0 V (`-V`) and Nucleo GND.
+That earlier open ground is superseded by the fitted star ground.
+`CN10-5` remains the
+inner-row GND on UM1974 Table 19 and is the live Reel 1 `ALM-` landing.
+`CN10-9` is `PC2`, not ground. `CN10-5` and `CN9-12` are not the
+star-ground landing.
+
+Open checks: where `PUL+` and `DIR+` on each reel physically get their
+5 V (External +5V WAGO, or the Nucleo's `CN8-9`); that `PE9`, `PF13`,
+`PF9`, and `PE3` have no internal pull-up; and alarm verification.
+
+Outboard Zio `J1`–`J4` screw-terminal headers are not populated (owner
+decision Dec 28, 2026). ALM wires land on the Nucleo pins directly.
+
+The `iSV57T-180S` alarm output is a sinking open-collector. Reel 1:
+**plug pin 5 (`ALM+`) goes to CN10 pin 8** (`PF14`, pull-up, high =
+alarm) and **plug pin 6 (`ALM-`) goes to CN10 pin 5** (GND). Reel 2:
+**plug pin 5 (`ALM+`) goes to CN9 pin 16** (`PE4`) and **plug pin 6
+(`ALM-`) goes to CN9 pin 12** (GND). Drive-end cable colors for this
+build: pin 5 `ALM+` = purple, pin 6 `ALM-` = black. The firmware
+treats **high as fault**. The `ALM+` label on `PF14` in `motor-767.ioc` is
+correct.
+
+**Jan 1 2027 bench status.** Wiring matches the iSV57T manual: sinking, pin 5 purple `ALM+` to the input, pin 6 black `ALM-` to Nucleo GND. `ALM-` must be the Nucleo GND, not the Star GND WAGO. Done on Jan 1: jumper `CN10-8` to `CN10-5` with the ALM wires off reads `alm1=0` and clears LD3, so the Reel 1 input is good; cable continuity was checked and fixed. Current reading for both reels, wired per the manual: both inputs read about 2.8-3 V (`alm=1`) with the drives powered and no drive fault LED, so the alarm is not yet verified working. Reversed wires read `alm1=0` / `alm2=0` even with the 40 V off, so reversed wiring is blind. The older note that Reel 2 alarms either way it is wired is superseded. Next check: read the drive alarm-output setting, Pr4.10 per the review, to confirm in the iSV57T manual or tuning software. Only if a higher pull-up voltage is still needed, change firmware first to set `PF14` and `PE4` to `GPIO_NOPULL` before any external pull-up above 3.3 V (AN4899). Do not use `alm invert` to clear a stuck-high input: invert would make that input look healthy. Until verified, bench work runs with `alm 1 off` / `alm 2 off`; before real film, the alarm must be verified and `REEL_ALARMS_LINKED` set to 1.
 
 ### Panel link
 
