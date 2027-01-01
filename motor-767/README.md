@@ -64,7 +64,7 @@ pulses).
 | Reel 2 ALM+ | PE4 | CN9 pin 16 | — | ALM+, drive plug pin 5, purple | input, pull-up, high = alarm |
 | Reel 2 ALM- | GND | CN9 pin 12 | — | ALM-, drive plug pin 6, black | ground |
 | +5 V | — | — | — | PUL+ and DIR+ on External +5V WAGO, not `CN8-9` | common anode |
-| GND | GND | F767 Motherboard `J12-2` | — | Star GND WAGO. Chart does not give a Zio number for `J12-2` | |
+| GND | GND | F767 Motherboard `J12-2` | — | Star GND WAGO. Chart does not give a Zio number for `J12-2`. The Nucleo pin that Star GND WAGO / `J12-2` lands on is not yet confirmed on the bench. | |
 
 Join Star GND WAGO to the drive and the Nucleo. The open-drain pins
 only sink; External +5V WAGO pulls the opto LED. Do not enable the
@@ -72,7 +72,9 @@ internal pull-ups on PUL or DIR, and do not switch those pins to
 push-pull.
 
 SBL-WIR-012 v2.0 replaces the old `CN10-5` / `CN7-8` common-ground tie
-with Star GND WAGO to F767 Motherboard `J12-2`. `CN10-5` remains the
+with Star GND WAGO to F767 Motherboard `J12-2`. The Nucleo pin that
+Star GND WAGO / `J12-2` lands on is not yet confirmed on the bench.
+`CN10-5` remains the
 inner-row GND on UM1974 Table 19 and is the live Reel 1 `ALM-` landing.
 `CN10-9` is `PC2`, not ground.
 
@@ -88,7 +90,7 @@ build: pin 5 `ALM+` = purple, pin 6 `ALM-` = black. The firmware
 treats **high as fault**. The `ALM+` label on `PF14` in `motor-767.ioc` is
 correct.
 
-**Jan 1 2027 bench status: wiring matches the iSV57T manual (sinking: ALM+ to input, ALM- to Nucleo GND; ALM- must be the Nucleo GND, not the star-ground Wago). With the drives running OK, both inputs still read about 2.8-3 V (not pulled low), so the alarm is NOT yet verified working. Suspected cause: the drive output needs a 5-24 V pull-up (manual spec) rather than the F767's internal 3.3 V pull-up. Planned test: 10 k pull-up from the JC-25-5 +5 V to each ALM input (PF14 and PE4 are 5 V tolerant; power the Nucleo before the 5 V rail). If that still reads high, set alm invert. Do not reverse the ALM wires: reversed reads OK even with the drives powered off, so the alarm goes blind. Until verified, bench work runs with alm 1 off / alm 2 off; before real film, the alarm must be verified and REEL_ALARMS_LINKED set to 1.**
+**Jan 1 2027 bench status.** Wiring matches the iSV57T manual: sinking, pin 5 purple `ALM+` to the input, pin 6 black `ALM-` to Nucleo GND. `ALM-` must be the Nucleo GND, not the Star GND WAGO. Done on Jan 1: jumper `CN10-8` to `CN10-5` with the ALM wires off reads `alm1=0` and clears LD3, so the Reel 1 input is good; cable continuity was checked and fixed. Current reading for both reels, wired per the manual: both inputs read about 2.8-3 V (`alm=1`) with the drives powered and no drive fault LED, so the alarm is not yet verified working. Reversed wires read `alm1=0` / `alm2=0` even with the 40 V off, so reversed wiring is blind. The older note that Reel 2 alarms either way it is wired is superseded. Next check: read the drive alarm-output setting, Pr4.10 per the review, to confirm in the iSV57T manual or tuning software. Only if a higher pull-up voltage is still needed, change firmware first to set `PF14` and `PE4` to `GPIO_NOPULL` before any external pull-up above 3.3 V (AN4899). Do not use `alm invert` to clear a stuck-high input: invert would make that input look healthy. Until verified, bench work runs with `alm 1 off` / `alm 2 off`; before real film, the alarm must be verified and `REEL_ALARMS_LINKED` set to 1.
 
 ### Panel link
 
