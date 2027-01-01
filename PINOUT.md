@@ -60,10 +60,11 @@ SBL-WIR-012 v2.0 is the current wiring chart. Joanne confirmed on Dec 27, 2026 t
 
 FITTED:
 - JC-25-5 5 V `-V` → Star GND WAGO (`W005`)
+- 24 V PSU `-V` → Star GND WAGO. Joanne confirmed this at 2:48 PM PT on Jan 1, 2027. This is the CAN1 common reference between the GL60 II and the `SN65HVD230`. The earlier 2:43 PM PT note that this tie was not fitted is superseded.
 - Star GND WAGO → NUCLEO-F767ZI `CN7-8` GND. This file lists `CN7-8` as GND. This replaces the old `J12-2` route on the abandoned carrier. Chart `W009` still names F767 Motherboard `J12-2`.
 - Gate Counter Encoder `0V` (`W034`) stays on Star GND WAGO.
 
-**PLAN, not fitted.** Joanne corrected at 2:43 PM PT: the 24 V PSU `-V` is not tied to the star yet. 24 V `-V` → Star GND WAGO is planned. It is recommended for the CAN1 common reference between the GL60 II and the `SN65HVD230`. It is not fitted.
+The star now has 5 V `-V`, 24 V `-V`, and the `CN7-8` Nucleo GND.
 
 The 40 V PSU `-V` is not tied to the star for now. The lamp driver's signal grounds will tie it later. Do not add a second tie.
 
@@ -110,9 +111,9 @@ Grounds in use:
 
 | Point | In use for | Status |
 |---|---|---|
-| Star GND WAGO | JC-25-5 5 V `-V` (`W005`), Gate Counter Encoder `0V` (`W034`), and NUCLEO-F767ZI `CN7-8`. Fitted Jan 1, 2027, 2:37-2:42 PM PT. Chart `W009` still names the abandoned `J12-2` route. 24 V PSU `-V` to this star is planned, not fitted. | FITTED for 5 V `-V` and `CN7-8` |
+| Star GND WAGO | JC-25-5 5 V `-V` (`W005`), 24 V PSU `-V`, Gate Counter Encoder `0V` (`W034`), and NUCLEO-F767ZI `CN7-8`. 5 V and `CN7-8` fitted Jan 1, 2027, 2:37-2:42 PM PT. 24 V `-V` fitted at 2:48 PM PT as the CAN1 common reference. Chart `W009` still names the abandoned `J12-2` route. | FITTED |
 | `CN7-8` | GND. Star GND WAGO lands here. Replaces the old `J12-2` route on the abandoned carrier. Former Gate Counter Encoder bench-test ground. | FITTED |
-| 24 V PSU `-V` | Not tied to the star yet. Planned tie to Star GND WAGO, recommended for the CAN1 common reference (GL60 II to `SN65HVD230`). Tension motor XT30 pin 2 returns to this `-V`. | PLAN, not fitted |
+| 24 V PSU `-V` | FITTED to Star GND WAGO at 2:48 PM PT, Jan 1, 2027. CAN1 common reference (GL60 II to `SN65HVD230`). Tension motor XT30 pin 2 returns to this `-V`. | FITTED |
 | 40 V PSU `-V` | Not tied to the star for now. Reel drive Power 2 GND returns here. The lamp driver's signal grounds will tie the 40 V `-V` later. Do not add a second tie. | Not tied |
 | `CN9-12` | Reel 2 Motor `ALM-` plug pin 6 | LIVE |
 | `CN8-11` | 3-wire `UART4` panel-link ground (`W090`). `CN8-13` is also GND on UM1974 Table 19; the wire in use is pin 11 | LIVE |
@@ -299,7 +300,7 @@ Until that PR, treat every `TBD (verify)` cell as unassigned at the connector ev
 - Joanne bench verification, Dec 31, 2026: Reel 1 `iSV57T-180S` `ALM+` (plug pin 5) to `CN10-8` / `PF14`; `ALM-` (plug pin 6) to `CN10-5` GND
 - Jan 1 2027 bench status: ALM wiring matches the iSV57T sinking manual; jumper test and cable continuity done; both alarm inputs still read about 2.8-3 V with the drives powered and no drive fault LED, so the alarm is not yet verified working.
 - Joanne meter, Jan 1, 2027, 2:30 PM PT: no continuity and no voltage difference between the JC-25-5 0 V (`-V`) and Nucleo GND. That open ground is superseded by the fitted star ground below.
-- Joanne bench confirmation, Jan 1, 2027, 2:37-2:42 PM PT: single-point star ground fitted and the machine works normally. FITTED: JC-25-5 5 V `-V` to Star GND WAGO; Star GND WAGO to NUCLEO-F767ZI `CN7-8` GND, replacing the old `J12-2` route on the abandoned carrier. Joanne corrected at 2:43 PM PT: 24 V PSU `-V` to the star is planned, recommended for the CAN1 common reference (GL60 II to `SN65HVD230`), not fitted. The 40 V PSU `-V` is not tied to the star for now. Reel drive Power 2 GND returns to the 40 V `-V`. Tension motor XT30 pin 2 returns to the 24 V `-V`. Open checks: `PUL+`/`DIR+` 5 V source per reel, no internal pull-up on `PE9` / `PF13` / `PF9` / `PE3`, and alarm verification.
+- Joanne bench confirmation, Jan 1, 2027, 2:37-2:42 PM PT: single-point star ground fitted and the machine works normally. FITTED: JC-25-5 5 V `-V` to Star GND WAGO; Star GND WAGO to NUCLEO-F767ZI `CN7-8` GND, replacing the old `J12-2` route on the abandoned carrier. Joanne confirmed at 2:48 PM PT that 24 V PSU `-V` is wired to Star GND WAGO. That tie is FITTED as the CAN1 common reference (GL60 II to `SN65HVD230`). The star has 5 V `-V`, 24 V `-V`, and `CN7-8`. The 40 V PSU `-V` is still untied. Reel drive Power 2 GND returns to the 40 V `-V`. Tension motor XT30 pin 2 returns to the 24 V `-V`. Open checks: `PUL+`/`DIR+` 5 V source per reel, no internal pull-up on `PE9` / `PF13` / `PF9` / `PE3`, and alarm verification.
 - SBL-WIR-012 v2.0: 5 V PSU `JCPOWER JC-25-5`, External +5V WAGO, Star GND WAGO. Chart `W009` still names F767 Motherboard `J12-2`; the fitted Nucleo landing is `CN7-8`.
 - Cookbook sheets `SBL-PIN-001` / `make_pin1.py` and `make_wir1.py` are superseded for ALM wiring. They still show the reversed Reel 1 alarm and `PUL+`/`DIR+` from `CN8-9`. Use this file.
 
@@ -315,3 +316,4 @@ Until that PR, treat every `TBD (verify)` cell as unassigned at the connector ev
 - 2027-01-01: Record Joanne's Jan 1 2:30 PM PT meter result: no continuity and no voltage difference between the JC-25-5 0 V (`-V`) and Nucleo GND. Record the planned single ground tie as not yet fitted, pin not chosen. Confirm `CN7-8` is GND in this file before naming the review suggestion. Keep open checks for `PUL+`/`DIR+` 5 V source per reel and the actual `ALM-` landing. Add an open check that `PE9` / `PF13` / `PF9` / `PE3` have no internal pull-up.
 - 2027-01-01: Record Joanne's Jan 1 2:37-2:42 PM PT confirmation that the star ground is fitted and the machine works normally. FITTED: JC-25-5 5 V `-V` to Star GND WAGO; Star GND WAGO to `CN7-8`, replacing the abandoned `J12-2` route. The 40 V PSU `-V` stays untied for now. Motor power returns go to their own PSU. Keep open checks for `PUL+`/`DIR+` 5 V source per reel, no internal pull-up on `PE9` / `PF13` / `PF9` / `PE3`, and alarm verification.
 - 2027-01-01: Joanne correction at 2:43 PM PT: 24 V PSU `-V` is not tied to the star yet. Record that tie as planned, recommended for the CAN1 common reference (GL60 II to `SN65HVD230`), not fitted.
+- 2027-01-01: Joanne confirmed at 2:48 PM PT that 24 V PSU `-V` is wired to Star GND WAGO. Mark that tie FITTED as the CAN1 common reference. The star has 5 V `-V`, 24 V `-V`, and `CN7-8`. The 40 V `-V` is still untied.
