@@ -46,16 +46,16 @@ make -C motor-767 test     # host tests of the link and the motion
 
 ## Wiring
 
-Common-anode, 5 V opto inputs. `PE9`, `PF13`, `PF14`, `PF9`, `PE3`
+Common-anode, 5 V opto inputs. `PF8`, `PF13`, `PF14`, `PF9`, `PE3`
 and `PE4` are 5 V tolerant (DS11532 Table 11). Each drive has **no
 enable input**: it is enabled whenever its supply is on, so the
 firmware never drives an enable pin. It boots with both reels stopped
-(TIM1 and TIM14 off, the PUL and DIR pins open-drain, high-Z, no step
-pulses).
+(TIM13 and TIM14 off, the PUL and DIR pins open-drain, high-Z, no step
+pulses). TIM1 stays de-initialised. `PE9` is unconfigured.
 
 | Signal | MCU | Nucleo | Zio J1 | Drive | GPIO |
 |---|---|---|---|---|---|
-| Reel 1 PUL- | PE9 `TIM1_CH1` | CN10 pin 4 | J1-13 | PUL- | AF open-drain, no pull |
+| Reel 1 PUL- | PF8 `TIM13_CH1` AF9 | CN9 pin 24 | — | PUL- | AF open-drain, no pull |
 | Reel 1 DIR- | PF13 | CN10 pin 2 | J1-15 | DIR- | output open-drain, no pull |
 | Reel 1 ALM+ | PF14 | CN10 pin 8 | — | ALM+, drive plug pin 5, purple | input, pull-up, high = alarm |
 | Reel 1 ALM- | GND | CN10 pin 5 | — | ALM-, drive plug pin 6, black. Not the star-ground landing. | ground |
@@ -68,12 +68,19 @@ pulses).
 
 The open-drain pins only sink; External +5V WAGO pulls the opto LED.
 Do not enable the internal pull-ups on PUL or DIR, and do not switch
-those pins to push-pull. Closed check: `PE9`, `PF13`, `PF9`, and `PE3`
+those pins to push-pull. Closed check: `PF8`, `PF13`, `PF9`, and `PE3`
 are open-drain with `GPIO_NOPULL`. `motor-767.ioc` lines 175-176,
-182-183, 193-194, and 200-201. `MX_GPIO_Init` in `Core/Src/main.c`
-lines 421-443. `HAL_TIM_PWM_MspInit` in `Core/Src/stm32f7xx_hal_msp.c`
-lines 20-30 leaves `PE9` and `PF9` released. `Core/Src/motor_hw.c`
-lines 67-68 and 78-79 keep `GPIO_NOPULL`.
+182-183, 193-194, and 200-201. `MX_GPIO_Init` in `Core/Src/main.c`.
+`HAL_TIM_PWM_MspInit` in `Core/Src/stm32f7xx_hal_msp.c` leaves `PF8`
+and `PF9` released. `Core/Src/motor_hw.c` keeps `GPIO_NOPULL`.
+
+**Wire move, same session as the flash.** Reel 1 Motor `PUL-` moves
+from `CN10-4` (`PE9`) to `CN9-24` (`PF8`). Firmware on this branch
+steps Reel 1 only on `CN9-24`. Do the wire move and the flash in the
+same session. Keep both the 40 V reel supply and the 24 V tension
+supply **off** during the flash. Reel 1 will not step until the wire
+is on `CN9-24`. After the move, `CN10-4` / `PE9` is reserved for
+lamp-driver-revB1 `LAMP1` and is not yet wired.
 
 Joanne confirmed on Jan 1, 2027 at 2:37-2:42 PM PT that the
 single-point star ground is fitted and the machine works normally.
@@ -230,7 +237,7 @@ Scaling at 4000 pulses/rev, `PULSES_PER_FRAME` 250 (16 frames/rev):
 The rate ramps at 6 Hz per millisecond from a 16 Hz floor (the 1 MHz
 step clock's slowest 16-bit period). 24 fps play reaches speed in about
 one second; fast wind takes four. Reversing always ramps to 0 Hz,
-stops TIM1, drives DIR, waits at least 1 ms (the drive only needs 5 µs)
+stops TIM13, drives DIR, waits at least 1 ms (the drive only needs 5 µs)
 and then ramps up the other way. DIR never changes while pulses are running.
 
 Bench rules (`BENCH_SIM_TENSION` is 1; there is no dancer input yet):
@@ -262,14 +269,14 @@ Bench rules (`BENCH_SIM_TENSION` is 1; there is no dancer input yet):
    panel sends STOP before STEP) and then runs the exact pulse count.
    A duplicate `seq` does nothing.
 
-The frame counter is the signed TIM1 pulse count divided by 250
+The frame counter is the signed TIM13 pulse count divided by 250
 (host tests use the software account of the same pulses). Telemetry
 `fps_x100` is `(step_hz × 100) / 250` (0 when still). `panel_rx` is the
 count of good `PANEL_STATE` frames, modulo 256, and it is in every
 telemetry frame. STEP, COUNTER_RESET, and a bad CRC do not advance it.
 While the panel still hears telemetry but `panel_rx` stops changing for
 1 s, it treats the panel-to-motor wire as broken, shows LINK LOST, and
-latches STOP. TIM1 runs at `step_hz`. A STEP stays on until the update
+latches STOP. TIM13 runs at `step_hz`. A STEP stays on until the update
 IRQ has counted `|frames| × 250` pulses; the last period is blanked so
 the stop does not leave a short extra pulse.
 
@@ -296,7 +303,7 @@ The firmware does not read the switches.
 | `motion/motor_pwm.c` | 16-bit PSC/ARR/CCR for ~50% duty and a minimum pulse width. No HAL. |
 | `motion/gate_z.c` | Z-index latch and 500-count ringing blanking. No HAL. |
 | `Core/Src/panel_link.c` | UART4 ring, `HAL_UART_Receive_IT`, error rearm, telemetry TX. |
-| `Core/Src/motor_hw.c` | TIM1 and TIM14 pulse output, STEP budget, the open-drain pins, LEDs, the 4 Hz log. |
+| `Core/Src/motor_hw.c` | TIM13 and TIM14 pulse output, STEP budget, the open-drain pins, LEDs, the 4 Hz log. |
 | `Core/Src/encoder_quad.c` | TIM3/TIM4/TIM8 32-bit unwrap, Z-index count, `EXTI15_10`. |
 | `Core/Src/console.c` | USART3 bench commands for the three encoders and CAN1. |
 | `Core/Src/can_bench.c` | HAL CAN1 start, filter, TX/RX. Boot never transmits. |
@@ -314,14 +321,18 @@ The firmware does not read the switches.
 
 | Task | Priority | Period | Role |
 |---|---|---|---|
-| MotionTask | realtime (48) | 1 ms | Panel drain, encoder unwrap, `panel_motor_tick_alarms`, TIM1 and TIM14 apply, telemetry, IWDG refresh. |
+| MotionTask | realtime (48) | 1 ms | Panel drain, encoder unwrap, `panel_motor_tick_alarms`, TIM13 and TIM14 apply, telemetry, IWDG refresh. |
 | CameraTriggerTask | high (40) | 1 ms | Reserved. Does not trigger a camera. |
 | TensionTask | above normal (32) | 5 ms | Reserved. Closed-loop tension is not implemented. The simulated 1 s taut delay stays in `panel_motor_tick`. |
 | ConsoleTask | normal (24) | 1 ms | USART3 commands, CAN drain, 4 Hz `LINK` line. USART3 TX is interrupt-driven, so a long `enc` or `help` reply does not delay MotionTask. |
 | defaultTask | low (8) | 100 ms | CubeMX idle task. |
 
-TIM1 still makes Reel 1 step pulses. TIM14 `CH1` on `PF9` makes Reel 2
-step pulses at the same commanded rate. TIM3, TIM4 and TIM8 still count the
+TIM13 `CH1` on `PF8` makes Reel 1 step pulses. TIM14 `CH1` on `PF9` makes Reel 2
+step pulses at the same commanded rate. Both timers are APB1, 108 MHz.
+`motor_pwm_1mhz_timing` sets PSC so each still ticks at 1 MHz, so the
+commanded step rate is unchanged from the old TIM1 216 MHz path.
+TIM1 stays de-initialised for the later lamp-driver-revB1 strobe.
+TIM3, TIM4 and TIM8 still count the
 encoders. Only ENC1, the Gate Counter Encoder, is still fitted. ENC2 and
 ENC3 support stays in the firmware so the existing `enc` lines keep the
 same names and fields.
@@ -419,6 +430,11 @@ stops a reel that is still running.
 
 Do not flash until Jo says so. Keep both the 40 V reel supply and the 24 V tension supply off while flashing.
 
+The Reel 1 `PUL-` wire move and this flash happen in the same session.
+Keep 40 V and 24 V off during the flash. Move Reel 1 `PUL-` from
+`CN10-4` to `CN9-24` before applying motor power. Reel 1 will not step
+until that wire is on `CN9-24`.
+
 1. Build `make -C motor-767` and flash only when asked.
 2. Open COM3 at 115200 8N1. Confirm the boot line, `WAIT STOP`, and the
    4 Hz `LINK`/`WAIT` line.
@@ -430,7 +446,7 @@ Do not flash until Jo says so. Keep both the 40 V reel supply and the 24 V tensi
    PLAY must not start pulses until tension is taut and the lamp is off.
 6. With the 40 V reel supply and the 24 V tension supply on and the film clear, PLAY at 6 fps and 24 fps, then STOP.
    Confirm direction and ramp. LD2 is Reel 2's latched alarm, not stepping.
-7. Trip Reel 1 (`PF14`). LD3 must light and TIM1 must stop. With
+7. Trip Reel 1 (`PF14`). LD3 must light and TIM13 must stop. With
    `REEL_ALARMS_LINKED` at 0, TIM14 may keep running. Trip Reel 2 (`PE4`).
    LD2 must light and TIM14 must stop. B1 clears a latch only after that
    reel's input reads OK, and B1 stops any reel that is still running.
@@ -445,5 +461,6 @@ Do not flash until Jo says so. Keep both the 40 V reel supply and the 24 V tensi
    drag-and-drop, with the 40 V reel supply and the 24 V tension supply off.
 3. Confirm `WAIT STOP` on COM3 and that PLAY still needs tension and
    lamp-off.
-4. This FreeRTOS branch does not change `common/link_protocol.h` or any
-   pin in `PINOUT.md`.
+4. Rolling back to a TIM1 / `CN10-4` image also needs the Reel 1 `PUL-`
+   wire back on `CN10-4`. This branch does not change
+   `common/link_protocol.h`.

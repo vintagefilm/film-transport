@@ -1190,6 +1190,51 @@ static void test_pwm_timing(void)
   CHECK(motor_pwm_timing(clk, 80000u, 10u, &t) != 0);
 }
 
+static uint32_t pwm_period_us(const motor_pwm_timing_t *t, uint32_t timclk_hz)
+{
+  return (uint32_t)(((uint64_t)t->period_ticks * 1000000ull) / timclk_hz);
+}
+
+static uint32_t pwm_pulse_us(const motor_pwm_timing_t *t, uint32_t timclk_hz)
+{
+  return (uint32_t)(((uint64_t)t->pulse_ticks * 1000000ull) / timclk_hz);
+}
+
+static void test_pwm_1mhz_reel_clocks(void)
+{
+  motor_pwm_timing_t old_tim1;
+  motor_pwm_timing_t reel1;
+  motor_pwm_timing_t reel2;
+  uint32_t rates[4] = {16u, 1500u, 6000u, 24000u};
+  unsigned i;
+
+  /* Reel 1 moved from TIM1 (APB2, 216 MHz) to TIM13 (APB1, 108 MHz).
+   * The 1 MHz step tick keeps the commanded Hz and the ~50% pulse. */
+  CHECK(MOTOR_TIMCLK_HZ == 108000000u);
+  CHECK(MOTOR_TIM1CLK_HZ == 216000000u);
+
+  for (i = 0; i < 4u; i++) {
+    uint32_t hz = rates[i];
+    CHECK(motor_pwm_1mhz_timing(MOTOR_TIM1CLK_HZ, hz, &old_tim1) == 0);
+    CHECK(motor_pwm_1mhz_timing(MOTOR_TIMCLK_HZ, hz, &reel1) == 0);
+    CHECK(motor_pwm_1mhz_timing(MOTOR_TIMCLK_HZ, hz, &reel2) == 0);
+    CHECK(old_tim1.psc == 215u);
+    CHECK(reel1.psc == 107u);
+    CHECK(reel2.psc == 107u);
+    CHECK(reel1.arr == reel2.arr);
+    CHECK(reel1.ccr == reel2.ccr);
+    CHECK(reel1.arr == old_tim1.arr);
+    CHECK(reel1.ccr == old_tim1.ccr);
+    CHECK(pwm_period_us(&reel1, MOTOR_TIMCLK_HZ) ==
+          pwm_period_us(&old_tim1, MOTOR_TIM1CLK_HZ));
+    CHECK(pwm_pulse_us(&reel1, MOTOR_TIMCLK_HZ) >= 10u);
+    CHECK(pwm_pulse_us(&old_tim1, MOTOR_TIM1CLK_HZ) >= 10u);
+  }
+
+  CHECK(motor_pwm_1mhz_timing(MOTOR_TIMCLK_HZ, 15u, &reel1) != 0);
+  CHECK(motor_pwm_1mhz_timing(MOTOR_TIMCLK_HZ, 0u, &reel1) != 0);
+}
+
 static void send_wind(panel_motor_t *m, uint8_t seq, uint8_t feed_wind, uint8_t take)
 {
   uint8_t p[3];
@@ -1370,6 +1415,7 @@ int main(void)
   test_counter_reset();
   test_panel_rx();
   test_pwm_timing();
+  test_pwm_1mhz_reel_clocks();
   test_wind_and_second_alarm();
   test_independent_alarm_config();
   test_alarm_cancels_step();

@@ -140,7 +140,7 @@ void HAL_ResumeTick(void)
 }
 
 /* USER CODE BEGIN 1 */
-/* TIM6 is the HAL tick. TIM1 pulse counting stays in motor_hw.c. */
+/* TIM6 is the HAL tick. TIM13 pulse counting stays in motor_hw.c. */
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
   if (htim->Instance == TIM6) {

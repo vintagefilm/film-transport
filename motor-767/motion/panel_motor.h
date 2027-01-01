@@ -5,7 +5,7 @@
  * The same file is what the host tests exercise.
  *
  * Host tests account pulses here (step_hz added each millisecond). On the
- * board, TIM1's update IRQ counts the pulses that actually went out, and
+ * board, TIM13's update IRQ counts the pulses that actually went out, and
  * panel_motor_hw_sync() copies that position in. A STEP move stops when
  * the count reaches |frames| * PULSES_PER_FRAME.
  */
@@ -23,7 +23,7 @@
 #define MOTOR_STEP_HZ            1500u    /* one-frame jog: 22.5 rpm     */
 #define MOTOR_ACCEL_HZ_PER_MS    6u       /* 16 -> 6000 Hz, then 6 Hz each ms */
 #define MOTOR_MIN_STEP_HZ        16u      /* 1 MHz tick, 16-bit ARR */
-#define MOTOR_DIR_SETUP_MS       1u       /* >= 5 us before TIM1 restarts */
+#define MOTOR_DIR_SETUP_MS       1u       /* >= 5 us before TIM13 restarts */
 #define MOTOR_SEQ_DUP_MS         100u     /* panel repeats a seq within this */
 #define MOTOR_TENSION_MS         1000u
 #define MOTOR_BUTTON_DEBOUNCE_MS 30u
@@ -125,7 +125,7 @@ typedef struct {
   uint32_t pulse_acc;
   int32_t pulse_pos;
   int32_t frame_origin;
-  /* Set on the board. The frame counter and STEP finish then follow TIM1. */
+  /* Set on the board. The frame counter and STEP finish then follow TIM13. */
   uint8_t use_hw_pulses;
   uint8_t hw_step_done;
   uint32_t hw_step_pulses;
@@ -165,7 +165,7 @@ const char *panel_motor_alarm_cfg_text(const panel_motor_t *m);
 uint8_t panel_motor_encode_wind_ack(const panel_motor_t *m, uint8_t *dst, uint8_t dst_cap);
 const char *panel_motor_wind_text(const panel_motor_t *m);
 
-/* Board only. pos is the signed TIM1 pulse count, step_pulses is the
+/* Board only. pos is the signed TIM13 pulse count, step_pulses is the
  * count for the current STEP, and step_done is 1 once that STEP hit
  * its hardware budget. */
 void panel_motor_hw_sync(panel_motor_t *m, int32_t pos, uint32_t step_pulses,

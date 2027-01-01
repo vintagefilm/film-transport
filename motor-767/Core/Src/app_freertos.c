@@ -38,7 +38,7 @@ static void motor_publish_log(void)
 void app_freertos_init(void)
 {
   panel_motor_init(&motor);
-  /* Boots stopped: TIM1 is not started, PE9 and PF13 are Hi-Z. */
+  /* Boots stopped: TIM13 is not started, PF8 and PF13 are Hi-Z. */
   motor_hw_init();
   encoder_quad_init();
   console_init();

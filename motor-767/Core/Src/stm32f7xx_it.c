@@ -11,7 +11,7 @@
 #include "motor_hw.h"
 #include "stm32f7xx_it.h"
 
-extern TIM_HandleTypeDef htim1;
+extern TIM_HandleTypeDef htim13;
 extern TIM_HandleTypeDef htim14;
 extern TIM_HandleTypeDef htim6;
 extern UART_HandleTypeDef huart3;
@@ -65,9 +65,11 @@ void UART4_IRQHandler(void)
   HAL_UART_IRQHandler(&huart4);
 }
 
-void TIM1_UP_TIM10_IRQHandler(void)
+void TIM8_UP_TIM13_IRQHandler(void)
 {
-  HAL_TIM_IRQHandler(&htim1);
+  /* TIM13 shares this vector with TIM8 update.
+   * TIM8 is an encoder and does not enable the update interrupt. */
+  HAL_TIM_IRQHandler(&htim13);
 }
 
 void TIM8_TRG_COM_TIM14_IRQHandler(void)

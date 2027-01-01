@@ -28,10 +28,10 @@
 #include "panel_link.h"
 #include "panel_motor.h"
 
-TIM_HandleTypeDef htim1;
 TIM_HandleTypeDef htim3;
 TIM_HandleTypeDef htim4;
 TIM_HandleTypeDef htim8;
+TIM_HandleTypeDef htim13;
 TIM_HandleTypeDef htim14;
 UART_HandleTypeDef huart3;
 UART_HandleTypeDef huart4;
@@ -41,10 +41,10 @@ static uint8_t pins_ready;
 
 static void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
-static void MX_TIM1_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_TIM4_Init(void);
 static void MX_TIM8_Init(void);
+static void MX_TIM13_Init(void);
 static void MX_TIM14_Init(void);
 static void MX_USART3_UART_Init(void);
 static void MX_UART4_Init(void);
@@ -97,16 +97,16 @@ int main(void)
   MX_GPIO_Init();
   MX_USART3_UART_Init();
   MX_UART4_Init();
-  MX_TIM1_Init();
   MX_TIM3_Init();
   MX_TIM4_Init();
   MX_TIM8_Init();
+  MX_TIM13_Init();
   MX_TIM14_Init();
   MX_CAN1_Init();
-  __HAL_DBGMCU_FREEZE_TIM1();
   __HAL_DBGMCU_FREEZE_TIM3();
   __HAL_DBGMCU_FREEZE_TIM4();
   __HAL_DBGMCU_FREEZE_TIM8();
+  __HAL_DBGMCU_FREEZE_TIM13();
   __HAL_DBGMCU_FREEZE_TIM14();
   __HAL_DBGMCU_FREEZE_IWDG();
 
@@ -135,7 +135,7 @@ void SystemClock_Config(void)
   RCC_ClkInitTypeDef clk = {0};
 
   /* 216 MHz from the 8 MHz ST-LINK MCO (HSE bypass). Overdrive is
-   * required above 180 MHz. APB2 /2 makes TIM1's clock 216 MHz. */
+   * required above 180 MHz. APB1 /4 makes TIM13 and TIM14 108 MHz. */
   __HAL_RCC_PWR_CLK_ENABLE();
   __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE1);
 
@@ -268,12 +268,38 @@ static void MX_TIM8_Init(void)
   }
 }
 
+static void MX_TIM13_Init(void)
+{
+  TIM_OC_InitTypeDef oc = {0};
+
+  /* TIM13 is on APB1, 108 MHz. PF8 TIM13_CH1 AF9 is Reel 1 PUL-.
+   * Same PWM shape as TIM14: not started at boot. TIM13 has no
+   * repetition counter, break, or MOE. TIM1 stays de-initialised. */
+  htim13.Instance = TIM13;
+  htim13.Init.Prescaler = 0;
+  htim13.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim13.Init.Period = 65535;
+  htim13.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim13.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
+  if (HAL_TIM_PWM_Init(&htim13) != HAL_OK) {
+    Error_Handler();
+  }
+
+  oc.OCMode = TIM_OCMODE_PWM1;
+  oc.Pulse = 0;
+  oc.OCPolarity = TIM_OCPOLARITY_LOW;
+  oc.OCFastMode = TIM_OCFAST_DISABLE;
+  if (HAL_TIM_PWM_ConfigChannel(&htim13, &oc, TIM_CHANNEL_1) != HAL_OK) {
+    Error_Handler();
+  }
+}
+
 static void MX_TIM14_Init(void)
 {
   TIM_OC_InitTypeDef oc = {0};
 
   /* TIM14 is on APB1, 108 MHz. PF9 TIM14_CH1 AF9 is Reel 2 PUL-.
-   * Same PWM shape as TIM1: not started at boot. */
+   * Same PWM shape as TIM13: not started at boot. */
   htim14.Instance = TIM14;
   htim14.Init.Prescaler = 0;
   htim14.Init.CounterMode = TIM_COUNTERMODE_UP;
@@ -289,50 +315,6 @@ static void MX_TIM14_Init(void)
   oc.OCPolarity = TIM_OCPOLARITY_LOW;
   oc.OCFastMode = TIM_OCFAST_DISABLE;
   if (HAL_TIM_PWM_ConfigChannel(&htim14, &oc, TIM_CHANNEL_1) != HAL_OK) {
-    Error_Handler();
-  }
-}
-
-static void MX_TIM1_Init(void)
-{
-  TIM_OC_InitTypeDef oc = {0};
-  TIM_BreakDeadTimeConfigTypeDef break_dt = {0};
-
-  htim1.Instance = TIM1;
-  htim1.Init.Prescaler = 0;
-  htim1.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim1.Init.Period = 65535;
-  htim1.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-  htim1.Init.RepetitionCounter = 0;
-  htim1.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
-  if (HAL_TIM_PWM_Init(&htim1) != HAL_OK) {
-    Error_Handler();
-  }
-
-  /* Placeholder until motor_hw programs the step rate. Not started. */
-  oc.OCMode = TIM_OCMODE_PWM1;
-  oc.Pulse = 0;
-  oc.OCPolarity = TIM_OCPOLARITY_LOW;
-  oc.OCFastMode = TIM_OCFAST_DISABLE;
-  oc.OCIdleState = TIM_OCIDLESTATE_SET;
-  oc.OCNPolarity = TIM_OCNPOLARITY_HIGH;
-  oc.OCNIdleState = TIM_OCNIDLESTATE_RESET;
-  if (HAL_TIM_PWM_ConfigChannel(&htim1, &oc, TIM_CHANNEL_1) != HAL_OK) {
-    Error_Handler();
-  }
-
-  break_dt.OffStateRunMode = TIM_OSSR_DISABLE;
-  break_dt.OffStateIDLEMode = TIM_OSSI_DISABLE;
-  break_dt.LockLevel = TIM_LOCKLEVEL_OFF;
-  break_dt.DeadTime = 0;
-  break_dt.BreakState = TIM_BREAK_DISABLE;
-  break_dt.BreakPolarity = TIM_BREAKPOLARITY_HIGH;
-  break_dt.BreakFilter = 0;
-  break_dt.Break2State = TIM_BREAK2_DISABLE;
-  break_dt.Break2Polarity = TIM_BREAK2POLARITY_HIGH;
-  break_dt.Break2Filter = 0;
-  break_dt.AutomaticOutput = TIM_AUTOMATICOUTPUT_DISABLE;
-  if (HAL_TIMEx_ConfigBreakDeadTime(&htim1, &break_dt) != HAL_OK) {
     Error_Handler();
   }
 }
@@ -486,7 +468,7 @@ static void MX_GPIO_Init(void)
   gpio.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(ENC3_Z_GPIO_Port, &gpio);
 
-  /* Lower priority than TIM1 step (6), UART4 (6) and USART3 (7).
+  /* Lower priority than TIM13/TIM14 step (6), UART4 (6) and USART3 (7).
    * SysTick / HAL_GetTick stays at 15. */
   HAL_NVIC_SetPriority(EXTI15_10_IRQn, 8, 0);
   HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
@@ -498,7 +480,7 @@ void Error_Handler(void)
 {
   __disable_irq();
   if (pins_ready) {
-    (void)HAL_TIM_PWM_Stop(&htim1, TIM_CHANNEL_1);
+    (void)HAL_TIM_PWM_Stop(&htim13, TIM_CHANNEL_1);
     (void)HAL_TIM_PWM_Stop(&htim14, TIM_CHANNEL_1);
     HAL_GPIO_WritePin(PUL_GPIO_Port, PUL_Pin, GPIO_PIN_SET);
     HAL_GPIO_WritePin(DIR_GPIO_Port, DIR_Pin, GPIO_PIN_SET);
