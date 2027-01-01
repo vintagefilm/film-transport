@@ -58,13 +58,13 @@ pulses).
 | Reel 1 PUL- | PE9 `TIM1_CH1` | CN10 pin 4 | J1-13 | PUL- | AF open-drain, no pull |
 | Reel 1 DIR- | PF13 | CN10 pin 2 | J1-15 | DIR- | output open-drain, no pull |
 | Reel 1 ALM+ | PF14 | CN10 pin 8 | — | ALM+, drive plug pin 5, purple | input, pull-up, high = alarm |
-| Reel 1 ALM- | GND | CN10 pin 5 | — | ALM-, drive plug pin 6, black. Open check: confirm this physical landing. | ground |
+| Reel 1 ALM- | GND | CN10 pin 5 | — | ALM-, drive plug pin 6, black. Not the star-ground landing. | ground |
 | Reel 2 PUL- | PF9 `TIM14_CH1` | CN9 pin 28 | — | PUL- | AF open-drain, no pull |
 | Reel 2 DIR- | PE3 | CN9 pin 22 | — | DIR- | output open-drain, no pull |
 | Reel 2 ALM+ | PE4 | CN9 pin 16 | — | ALM+, drive plug pin 5, purple | input, pull-up, high = alarm |
-| Reel 2 ALM- | GND | CN9 pin 12 | — | ALM-, drive plug pin 6, black. Open check: confirm this physical landing. | ground |
+| Reel 2 ALM- | GND | CN9 pin 12 | — | ALM-, drive plug pin 6, black. Not the star-ground landing. | ground |
 | +5 V | — | — | — | PUL+ and DIR+ on External +5V WAGO, not `CN8-9`. Open check: confirm the physical 5 V source on each reel. | common anode |
-| GND | GND | F767 Motherboard `J12-2` | — | Chart names Star GND WAGO to `J12-2`. Chart does not give a Zio number for `J12-2`. Joanne metered on Jan 1, 2027 at 2:30 PM PT: no continuity and no voltage difference between the JC-25-5 0 V (`-V`) and Nucleo GND. The Nucleo is not currently tied to the JC-25-5 0 V. Planned single tie from JC-25-5 0 V to one free Nucleo GND pin is not yet fitted; the pin is not chosen yet. Do not use `CN10-5` or `CN9-12`. No 24 V or 40 V grounds. | |
+| GND | GND | CN7 pin 8 | — | FITTED Jan 1, 2027, 2:37-2:42 PM PT. Star GND WAGO to NUCLEO-F767ZI `CN7-8`. `PINOUT.md` lists `CN7-8` as GND. This replaces the old `J12-2` route on the abandoned carrier. JC-25-5 5 V `-V` and 24 V PSU `-V` (one tie, no motor current) go to Star GND WAGO. The 40 V PSU `-V` is not tied to the star for now. | |
 
 The open-drain pins only sink; External +5V WAGO pulls the opto LED.
 Do not enable the internal pull-ups on PUL or DIR, and do not switch
@@ -72,26 +72,30 @@ those pins to push-pull. Open check: confirm the `PE9`, `PF13`, `PF9`,
 and `PE3` GPIO configs have no internal pull-up. Those pins see 5 V
 through the drive opto when released.
 
-SBL-WIR-012 v2.0 replaces the old `CN10-5` / `CN7-8` common-ground tie
-with Star GND WAGO to F767 Motherboard `J12-2`. Joanne metered on
-Jan 1, 2027 at 2:30 PM PT: no continuity and no voltage difference
-between the JC-25-5 0 V (`-V`) and Nucleo GND. That result is recorded
-as metered. The Nucleo is not currently tied to the JC-25-5 0 V.
-Joanne plans a single ground tie from JC-25-5 0 V (`-V`) to one free
-Nucleo GND pin. The tie is not yet fitted, and the pin is not chosen
-yet. Do not use `CN10-5` or `CN9-12`. Do not add 24 V or 40 V grounds.
-Review suggested `CN7-8`. `PINOUT.md` lists `CN7-8` as GND. That
-suggestion is not a chosen landing. The ALM circuit uses only the
-Nucleo's internal pull-up and Nucleo GND, so the missing tie does not
-affect ALM. It does matter for the PUL/DIR return path.
+Joanne confirmed on Jan 1, 2027 at 2:37-2:42 PM PT that the
+single-point star ground is fitted and the machine works normally.
+FITTED: JC-25-5 5 V `-V` to Star GND WAGO; 24 V PSU `-V` to Star GND
+WAGO (one tie, no motor current); Star GND WAGO to NUCLEO-F767ZI
+`CN7-8` GND. `PINOUT.md` lists `CN7-8` as GND. That tie replaces the
+old `J12-2` route on the abandoned carrier. Chart `W009` still names
+F767 Motherboard `J12-2`.
+
+The 40 V PSU `-V` is not tied to the star for now. The lamp driver's
+signal grounds will tie it later. Do not add a second tie. Motor
+power returns go straight to their own PSU: reel drive Power 2 GND
+to the 40 V `-V`, and tension motor XT30 pin 2 to the 24 V `-V`.
+
+Before that fit, Joanne metered at 2:30 PM PT: no continuity and no
+voltage difference between the JC-25-5 0 V (`-V`) and Nucleo GND.
+That earlier open ground is superseded by the fitted star ground.
 `CN10-5` remains the
 inner-row GND on UM1974 Table 19 and is the live Reel 1 `ALM-` landing.
-`CN10-9` is `PC2`, not ground.
+`CN10-9` is `PC2`, not ground. `CN10-5` and `CN9-12` are not the
+star-ground landing.
 
 Open checks: where `PUL+` and `DIR+` on each reel physically get their
-5 V (External +5V WAGO, or the Nucleo's `CN8-9`); where each `ALM-`
-(pin 6, black) physically lands (Nucleo GND or Star GND WAGO); and
-that `PE9`, `PF13`, `PF9`, and `PE3` have no internal pull-up.
+5 V (External +5V WAGO, or the Nucleo's `CN8-9`); that `PE9`, `PF13`,
+`PF9`, and `PE3` have no internal pull-up; and alarm verification.
 
 Outboard Zio `J1`–`J4` screw-terminal headers are not populated (owner
 decision Dec 28, 2026). ALM wires land on the Nucleo pins directly.
