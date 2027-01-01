@@ -85,7 +85,7 @@ alarm) and **plug pin 6 (`ALM-`) goes to CN10 pin 5** (GND). Reel 2:
 **plug pin 5 (`ALM+`) goes to CN9 pin 16** (`PE4`) and **plug pin 6
 (`ALM-`) goes to CN9 pin 12** (GND). Drive-end cable colors for this
 build: pin 5 `ALM+` = purple, pin 6 `ALM-` = black. The firmware
-treats **high as fault**. The `ALM+` label on `PF14` in `main.h` is
+treats **high as fault**. The `ALM+` label on `PF14` in `motor-767.ioc` is
 correct.
 
 **Jan 1 2027 bench status: wiring matches the iSV57T manual (sinking: ALM+ to input, ALM- to Nucleo GND; ALM- must be the Nucleo GND, not the star-ground Wago). With the drives running OK, both inputs still read about 2.8-3 V (not pulled low), so the alarm is NOT yet verified working. Suspected cause: the drive output needs a 5-24 V pull-up (manual spec) rather than the F767's internal 3.3 V pull-up. Planned test: 10 k pull-up from the JC-25-5 +5 V to each ALM input (PF14 and PE4 are 5 V tolerant; power the Nucleo before the 5 V rail). If that still reads high, set alm invert. Do not reverse the ALM wires: reversed reads OK even with the drives powered off, so the alarm goes blind. Until verified, bench work runs with alm 1 off / alm 2 off; before real film, the alarm must be verified and REEL_ALARMS_LINKED set to 1.**
