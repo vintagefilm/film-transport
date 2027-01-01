@@ -32,7 +32,8 @@ APP_SRCS = Core/Src/main.c \
            motion/motor_pwm.c \
            motion/gate_z.c \
            motion/cubemars_mit.c \
-           motion/can_cli_parse.c
+           motion/can_cli_parse.c \
+           motion/alarm_cli.c
 
 RTOS_SRCS = $(RTOS)/tasks.c \
             $(RTOS)/queue.c \

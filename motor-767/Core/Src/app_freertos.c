@@ -42,6 +42,7 @@ void app_freertos_init(void)
   motor_hw_init();
   encoder_quad_init();
   console_init();
+  console_bind_motor(&motor);
   can_bench_init();
   if (!can_bench_ready()) {
     console_puts("CAN1 not ready\r\n");
@@ -63,7 +64,7 @@ void StartMotionTask(void *argument)
   for (;;) {
     uint32_t now = HAL_GetTick();
     uint32_t steps = now - last_ms;
-    uint8_t telem[16];
+    uint8_t telem[24];
     uint8_t telem_n;
 
     panel_link_poll();
@@ -83,7 +84,8 @@ void StartMotionTask(void *argument)
     while (steps > 0u) {
       last_ms++;
       steps--;
-      panel_motor_tick(&motor, motor_hw_button_down(), motor_hw_alarm_high());
+      panel_motor_tick_alarms(&motor, motor_hw_button_down(),
+                              motor_hw_alarm1_high(), motor_hw_alarm2_high());
       motor_hw_apply(&motor);
       panel_motor_hw_sync(&motor, motor_hw_pulse_pos(), motor_hw_step_pulses(),
                           motor_hw_step_done());
@@ -98,6 +100,16 @@ void StartMotionTask(void *argument)
       telem_n = panel_motor_encode_telemetry(&motor, telem, (uint8_t)sizeof telem);
       if (telem_n > 0u) {
         panel_link_send(telem, telem_n);
+      }
+    }
+    if (motor.wind_ack_due) {
+      uint8_t ack[12];
+      uint8_t ack_n;
+
+      motor.wind_ack_due = 0u;
+      ack_n = panel_motor_encode_wind_ack(&motor, ack, (uint8_t)sizeof ack);
+      if (ack_n > 0u) {
+        panel_link_send(ack, ack_n);
       }
     }
 

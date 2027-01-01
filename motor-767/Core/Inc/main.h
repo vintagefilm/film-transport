@@ -24,15 +24,22 @@ void Error_Handler(void);
 #define PUL_GPIO_Port     GPIOE
 #define DIR_Pin           GPIO_PIN_13  /* CN10-2, Zio J1-15, DIR- */
 #define DIR_GPIO_Port     GPIOF
-#define ALM_Pin           GPIO_PIN_14  /* CN10-8, Zio J1-18, ALM+ */
+#define ALM_Pin           GPIO_PIN_14  /* CN10-8, Zio J1-18, Reel 1 alarm */
 #define ALM_GPIO_Port     GPIOF
+/* Reel 2 Motor, take-up, right. UM1974 Table 19. PF9 is TIM14_CH1 AF9. */
+#define PUL2_Pin          GPIO_PIN_9   /* TIM14_CH1, CN9-28, Reel 2 PUL- */
+#define PUL2_GPIO_Port    GPIOF
+#define DIR2_Pin          GPIO_PIN_3   /* CN9-22, Reel 2 DIR- */
+#define DIR2_GPIO_Port    GPIOE
+#define ALM2_Pin          GPIO_PIN_4   /* CN9-16, Reel 2 ALM+, pull-up, high = alarm */
+#define ALM2_GPIO_Port    GPIOE
 #define B1_Pin            GPIO_PIN_13  /* blue user button, active high */
 #define B1_GPIO_Port      GPIOC
 #define LD1_Pin           GPIO_PIN_0   /* green: fast blink = link, slow = waiting */
 #define LD1_GPIO_Port     GPIOB
-#define LD2_Pin           GPIO_PIN_7   /* blue, on while the motor is stepping */
+#define LD2_Pin           GPIO_PIN_7   /* blue, Reel 2 alarm latched */
 #define LD2_GPIO_Port     GPIOB
-#define LD3_Pin           GPIO_PIN_14  /* red, latched ALM */
+#define LD3_Pin           GPIO_PIN_14  /* red, Reel 1 alarm latched */
 #define LD3_GPIO_Port     GPIOB
 #define LINK_TX_Pin       GPIO_PIN_10  /* UART4_TX, CN8 pin 6, to panel RX */
 #define LINK_TX_GPIO_Port GPIOC

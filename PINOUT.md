@@ -36,7 +36,7 @@ Connector numbers below were checked against the firmware in this repo and, for 
 
 **All bench wiring uses the populated ST Zio female headers `CN7`, `CN8`, `CN9`, and `CN10` only.**
 
-**Outboard Zio `J1`–`J4` screw-terminal headers are not populated** (owner decision Dec 28, 2026). Reel 1 Motor ALM wires land on the Nucleo pins directly: `ALM+` on `CN10-8`, `ALM-` on `CN10-5`. They do not land on `J1-18` or on the Star GND WAGO.
+**Outboard Zio `J1`–`J4` screw-terminal headers are not populated** (owner decision Dec 28, 2026). ALM wires land on the Nucleo pins directly: Reel 1 `ALM+` on `CN10-8`, Reel 1 `ALM-` on `CN10-5`, Reel 2 `ALM+` on `CN9-16`, Reel 2 `ALM-` on `CN9-12`. They do not land on `J1-18` or on the Star GND WAGO.
 
 ### Jumpers and do-not-use pins
 
@@ -58,7 +58,11 @@ SBL-WIR-012 v2.0 is the current wiring chart. Joanne confirmed on Dec 27, 2026 t
 
 **LIVE ground path.** 5 V PSU `-V` goes to **Star GND WAGO** (`W005`). Star GND WAGO connects to F767 Motherboard `J12-2` (`W009`). That tie replaces the old `CN7-8` / `CN10-5` common-ground tie. Gate Counter Encoder `0V` (`W034`) also goes to Star GND WAGO. The chart does not give a Zio `CN` number for `J12-2`. Do not invent one.
 
-**LIVE Reel 1 ALM path (bench-verified Dec 31, 2026).** The `iSV57T-180S` alarm output is a sinking open-collector into the NUCLEO-F767ZI. Reel 1 Motor control plug pin 5 `ALM+` goes to `CN10-8` (`PF14`, GPIO input, internal pull-up). Plug pin 6 `ALM-` goes to `CN10-5` (GND). Normal = low impedance, `PF14` reads low (`alm=0`). Fault = high impedance, the pull-up takes `PF14` high, and firmware hard-stops and latches. The firmware label `ALM+` on `PF14` in `main.h` is correct. Chart `W023` and SBL-WIR-012 v2.0 still show the earlier `ALM+` landing on Star GND WAGO; the Dec 31 bench wiring is the live path.
+**LIVE Reel 1 ALM path.** The `iSV57T-180S` alarm output is a sinking open-collector into the NUCLEO-F767ZI. Reel 1 Motor control plug pin 5 `ALM+` goes to `CN10-8` (`PF14`, GPIO input, internal pull-up, high = alarm). Plug pin 6 `ALM-` goes to `CN10-5` (GND). Drive-end cable colors for this build: pin 5 `ALM+` = purple, pin 6 `ALM-` = black. The firmware label `ALM+` on `PF14` in `main.h` is correct. Chart `W023` and SBL-WIR-012 v2.0 still show the earlier `ALM+` landing on Star GND WAGO; the live path is `ALM-` on Nucleo GND.
+
+**LIVE Reel 2 ALM path.** Same sinking wiring as Reel 1. Reel 2 Motor control plug pin 5 `ALM+` goes to `CN9-16` (`PE4`, GPIO input, internal pull-up, high = alarm). Plug pin 6 `ALM-` goes to `CN9-12` (GND). `CN9-23` stays the `SN65HVD230` CAN transceiver ground. Drive-end cable colors: pin 5 `ALM+` = purple, pin 6 `ALM-` = black.
+
+**Jan 1 2027 bench status: wiring matches the iSV57T manual (sinking: ALM+ to input, ALM- to Nucleo GND; ALM- must be the Nucleo GND, not the star-ground Wago). With the drives running OK, both inputs still read about 2.8-3 V (not pulled low), so the alarm is NOT yet verified working. Suspected cause: the drive output needs a 5-24 V pull-up (manual spec) rather than the F767's internal 3.3 V pull-up. Planned test: 10 k pull-up from the JC-25-5 +5 V to each ALM input (PF14 and PE4 are 5 V tolerant; power the Nucleo before the 5 V rail). If that still reads high, set alm invert. Do not reverse the ALM wires: reversed reads OK even with the drives powered off, so the alarm goes blind. Until verified, bench work runs with alm 1 off / alm 2 off; before real film, the alarm must be verified and REEL_ALARMS_LINKED set to 1.**
 
 **PLAN, not LIVE.** External +5V WAGO to F767 Motherboard `J12-1` (`W008`) is planned. Do not treat `J12-1` as a live feed.
 
@@ -85,9 +89,18 @@ Grounds in use:
 | Point | In use for | Status |
 |---|---|---|
 | Star GND WAGO | 5 V PSU `-V` (`W005`), F767 Motherboard `J12-2` (`W009`), Gate Counter Encoder `0V` (`W034`) | LIVE |
+| `CN9-12` | Reel 2 Motor `ALM-` plug pin 6 | LIVE |
 | `CN8-11` | 3-wire `UART4` panel-link ground (`W090`). `CN8-13` is also GND on UM1974 Table 19; the wire in use is pin 11 | LIVE |
 | `CN10-5` | Reel 1 Motor `ALM-`, drive plug pin 6. Lands on this Nucleo GND pin directly. Outboard Zio `J1`–`J4` are not populated | LIVE |
 | `CN7-8` | Former Gate Counter Encoder bench-test ground. Chart `W009` replaces the old `CN7-8` / `CN10-5` common-ground tie | Replaced |
+
+### Reel assignment
+
+Facing the machine: **Reel 1 Motor** is the feed reel on the left. **Reel 2 Motor** is the take-up reel on the right. Forward motion moves film from Reel 1 to Reel 2. The existing `CN10` drive wiring is Reel 1 Motor. Reel 2 Motor uses the `CN9` pins in the live table below.
+
+A-wind means that reel turns counterclockwise as seen from the front during forward motion. B-wind means clockwise. Reverse and rewind flip both reels. Default is A/A. `REEL1_DIR_CCW_LEVEL` and `REEL2_DIR_CCW_LEVEL` in `motor-767/Core/Inc/reel_config.h` record which DIR level produces counterclockwise. Both default to `GPIO_PIN_RESET`. Jan 1 2027 bench: both reel motors mounted shaft-facing opposite the reel face via belt, so CCW level inverted; verified by Joanne.
+
+Reel 2 Motor `PUL+` / `DIR+` follow the same External +5V WAGO rule as Reel 1. They are not on `CN8-9`.
 
 ### Live verified bench wiring
 
@@ -96,9 +109,13 @@ Zio pin checked against UM1974 Rev 11 Table 19 and `motor-767/` (`motor-767.ioc`
 | Zio Pin | MCU Pin | Peripheral / Mode | Connected To | Wire / Notes | Status |
 |---|---|---|---|---|---|
 | `CN10-4` | `PE9` (`FT`) | `TIM1_CH1` AF1, open-drain, no pull. Firmware name `PUL-` (STEP). | Reel 1 Motor `PUL-` (`iSV57T-180S`) | Sinks only. Chart `W020`, `J1-13`. Anode `PUL+` is External +5V WAGO (`W018`), not `CN8-9`. Joanne confirmed that on Dec 27, 2026. | LIVE |
-| `CN10-2` | `PF13` (`FT`) | GPIO output, open-drain, no pull. Firmware name `DIR-`. | Reel 1 Motor `DIR-` | Sinks only. Chart `W021`, `J1-15`. Anode `DIR+` is External +5V WAGO (`W019`), not `CN8-9`. Joanne confirmed that on Dec 27, 2026. Forward releases the pin; reverse sinks it. | LIVE |
-| `CN10-8` | `PF14` (`FT`) | GPIO input, pull-up. | Reel 1 Motor `ALM+`, drive plug pin 5 | Lands on this Nucleo pin directly. Outboard Zio `J1`–`J4` are not populated, so this wire does not go through `J1-18`. Sinking open-collector: normal = low impedance, `PF14` reads low (`alm=0`); fault = high impedance, the pull-up takes `PF14` high, firmware hard-stops and latches. CubeMX label and the `main.h` comment `ALM+` are correct. Bench-verified Dec 31, 2026. | LIVE |
-| `CN10-5` | GND | Ground | Reel 1 Motor `ALM-`, drive plug pin 6 | Inner-row GND on UM1974 Table 19. Lands on this Nucleo pin directly, not via Star GND WAGO. Chart `W009` still uses F767 Motherboard `J12-2` as the common bench ground tie. Bench-verified Dec 31, 2026. | LIVE |
+| `CN10-2` | `PF13` (`FT`) | GPIO output, open-drain, no pull. Firmware name `DIR-`. | Reel 1 Motor `DIR-` | Sinks only. Chart `W021`, `J1-15`. Anode `DIR+` is External +5V WAGO (`W019`), not `CN8-9`. Joanne confirmed that on Dec 27, 2026. DIR level for counterclockwise is `REEL1_DIR_CCW_LEVEL`. | LIVE |
+| `CN10-8` | `PF14` (`FT`) | GPIO input, pull-up. | Reel 1 Motor `ALM+`, drive plug pin 5 | Lands on this Nucleo pin directly. Outboard Zio `J1`–`J4` are not populated, so this wire does not go through `J1-18`. Drive-end cable: pin 5 `ALM+` is purple. Sinking open-collector: `ALM+` to this input, pull-up, high = alarm. CubeMX label and the `main.h` comment `ALM+` are correct. See the Jan 1 2027 bench status above: the alarm is not yet verified working. | LIVE |
+| `CN10-5` | GND | Ground | Reel 1 Motor `ALM-`, drive plug pin 6 | Inner-row GND on UM1974 Table 19. Lands on this Nucleo pin directly, not via Star GND WAGO. Drive-end cable: pin 6 `ALM-` is black. `ALM-` must be the Nucleo GND. Chart `W009` still uses F767 Motherboard `J12-2` as the common bench ground tie. | LIVE |
+| `CN9-28` | `PF9` (`FT`) | `TIM14_CH1` AF9, open-drain, no pull. Firmware name Reel 2 `PUL-`. | Reel 2 Motor `iSV57T-180S` `PUL-` | Take-up reel, right, facing the machine. UM1974 Rev 11 Table 19: `CN9-28` is D63 / `PF9`. DS11532 Table 11: `PF9` is `FT`. DS11532 Table 13: `PF9` AF9 is `TIM14_CH1`. Same open-drain, no-pull, very-high-speed setup as Reel 1 `PE9`. Sinks only. `PUL+` is on External +5V WAGO. | LIVE |
+| `CN9-22` | `PE3` (`FT`) | GPIO output, open-drain, no pull. Firmware name Reel 2 `DIR-`. | Reel 2 Motor `iSV57T-180S` `DIR-` | UM1974 Table 19: `CN9-22` is D60 / `PE3`. DS11532 Table 11: `PE3` is `FT`. `PE3` has no timer channel. Same open-drain GPIO as Reel 1 `PF13`. `DIR+` is on External +5V WAGO. DIR level for counterclockwise is `REEL2_DIR_CCW_LEVEL`. | LIVE |
+| `CN9-16` | `PE4` (`FT`) | GPIO input, pull-up. Firmware name Reel 2 `ALM+`. | Reel 2 Motor `ALM+`, drive plug pin 5 | UM1974 Table 19: `CN9-16` is D57 / `PE4`. Drive-end cable: pin 5 `ALM+` is purple. Sinking open-collector: `ALM+` to this input, pull-up, high = alarm (`alm2`). With `REEL_ALARMS_LINKED` at 0, a Reel 2 alarm stops and latches only Reel 2. Set `REEL_ALARMS_LINKED` to 1 before real film runs so either alarm stops both reels. See the Jan 1 2027 bench status above: the alarm is not yet verified working. | LIVE |
+| `CN9-12` | GND | Ground | Reel 2 Motor `ALM-`, drive plug pin 6 | UM1974 Table 19: `CN9-12` is GND. Drive-end cable: pin 6 `ALM-` is black. `ALM-` must be the Nucleo GND, not the Star GND WAGO. `CN9-23` stays the `SN65HVD230` CAN transceiver ground. | LIVE |
 | `CN8-9` | `+5V` | 5 V output from the Nucleo | Not a source on SBL-WIR-012 v2.0 | Does not feed the Gate Counter Encoder, `PUL+`, or `DIR+`. Those loads are on External +5V WAGO. What remains on `CN8-9` is not recorded. The chart does not say this pin is free. Never join external +5 V to this pin. | Not recorded |
 | `CN8-6` | `PC10` (`FT`) | `UART4_TX` AF8, 115200 8N1, 3.3 V | Panel `PC11` RX (`USART3` on the U575) | TX and RX are crossed. Pull-up in `HAL_UART_MspInit`. | Live |
 | `CN8-8` | `PC11` (`FT`) | `UART4_RX` AF8, 115200 8N1, 3.3 V | Panel `PC10` TX (`USART3` on the U575) | Crossed with the row above. | Live |
@@ -127,8 +144,6 @@ Zio numbers are UM1974 Table 19. `FT` is DS11532 Table 11. Alternate functions a
 | `CN7-1` | `PC6` (`FT`) | `TIM8_CH1` AF3 | Encoder 3 A, Dancer | Former assignment. ENC3 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. `PC6` is also `TIM3_CH1` AF2. Encoder 3 used AF3. Encoder 1 owns `TIM3` on `PB4`/`PB5`. Do not reassign this pin. | Removed |
 | `CN7-11` | `PC7` (`FT`) | `TIM8_CH2` AF3 | Encoder 3 B, Dancer | Former assignment. ENC3 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. `PC7` is also `TIM3_CH2` AF2. Encoder 3 used AF3. Do not reassign this pin. | Removed |
 | `CN7-3` | `PB15` (`FT`) | GPIO EXTI15 | Encoder 3 Z, yellow | Former assignment. Tested Dec 23, 2026 while fitted: 9,996 / 10,004 counts/rev across Z. ENC3 physically removed Dec 27, 2026. Firmware holds this unwired input with an internal pulldown. `PB15` is also `TIM8_CH3N` AF3; leave that channel off so the index pin stays GPIO. Do not reassign this pin. | Removed |
-| `CN9-16` | `PE4` (`FT`) | Planned GPIO input, pull-up. Not in firmware yet. | Reel 2 Motor `ALM+`, drive plug pin 5 | Planned second `iSV57T-180S` alarm, same sinking open-collector as Reel 1. `ALM-` (plug pin 6) goes to `CN9-12` (GND). `CN9-23` is taken by the `SN65HVD230` CAN transceiver ground. Outboard Zio `J1`–`J4` are not populated, so these wires would land on Nucleo pins directly. UM1974 Table 19: `CN9-16` is D57 / `PE4`. DS11532 Table 11: `PE4` is `FT`. Do not treat this as live. | Planned |
-| `CN9-12` | GND | Ground | Reel 2 Motor `ALM-`, drive plug pin 6 | Planned Reel 2 alarm return. UM1974 Table 19: `CN9-12` is GND. Not `CN9-23`; that pin is the live `SN65HVD230` CAN transceiver ground. Not in firmware yet. Do not treat this as live. | Planned |
 
 Encoder `A-` / `B-` / `Z-` leads stay individually heat-shrunk. They are not landed on the Nucleo.
 
@@ -140,8 +155,8 @@ These are configured in `motor-767.ioc`. They are not free for a new assignment.
 |---|---|---|
 | `PC13` | GPIO input, no pull | B1 user button, active high. On the board, not a Zio signal in UM1974 Table 19. |
 | `PB0` | GPIO output | LD1 green. Also **`CN10-31`** (D33) in UM1974 Table 19, with `SB120` ON tying the LED to `PB0`. Do not reuse `CN10-31`. |
-| `PB7` | GPIO output | LD2 blue (`SB139` ON). Not a Zio pin in UM1974 Table 19. |
-| `PB14` | GPIO output | LD3 red (`SB118` ON). Not a Zio pin in UM1974 Table 19. |
+| `PB7` | GPIO output | LD2 blue (`SB139` ON). Reel 2 alarm latched. This replaces the earlier use of LD2 as "motor stepping". Not a Zio pin in UM1974 Table 19. |
+| `PB14` | GPIO output | LD3 red (`SB118` ON). Reel 1 alarm latched. Not a Zio pin in UM1974 Table 19. |
 | `PD8` | `USART3_TX` AF7 | ST-LINK VCP TX. CubeMX label is `STLK_RX` (the ST-LINK side). `SB5`/`SB6` ON. |
 | `PD9` | `USART3_RX` AF7 | ST-LINK VCP RX. CubeMX label is `STLK_TX`. |
 | `PH0` | HSE bypass, 8 MHz from ST-LINK MCO | Clock input. Not a GPIO. |
@@ -249,7 +264,7 @@ Until that PR, treat every `TBD (verify)` cell as unassigned at the connector ev
 
 ## Sources
 
-- `motor-767/motor-767.ioc`, `motor-767/Core/Inc/main.h`, `motor-767/Core/Src/main.c`, `motor-767/Core/Src/stm32f7xx_hal_msp.c`, `motor-767/README.md`
+- `motor-767/motor-767.ioc`, `motor-767/Core/Inc/main.h`, `motor-767/Core/Inc/reel_config.h`, `motor-767/Core/Src/main.c`, `motor-767/Core/Src/stm32f7xx_hal_msp.c`, `motor-767/README.md`
 - `panel/STM32U575ZI_NUCLEO_RVA35HI.ioc`, `panel/Core/Inc/main.h`, `panel/Core/Inc/input_link.h`, `panel/Core/Src/input_link.c`, `panel/Core/Src/machine_link.c`, `panel/readme.md`
 - `common/link_protocol.h`, root `README.md`
 - UM1974 Rev 11: Table 6, Table 11, Table 12, Table 19, §7.4.1, §7.15
@@ -258,10 +273,12 @@ Until that PR, treat every `TBD (verify)` cell as unassigned at the connector ev
 - Joanne answer, Dec 27, 2026: `PUL+` and `DIR+` are connected to 5 V from the WAGO connectors
 - Owner decision, Dec 28, 2026: outboard Zio `J1`–`J4` screw-terminal headers are not populated
 - Joanne bench verification, Dec 31, 2026: Reel 1 `iSV57T-180S` `ALM+` (plug pin 5) to `CN10-8` / `PF14`; `ALM-` (plug pin 6) to `CN10-5` GND
+- Joanne bench status, Jan 1 2027: ALM wiring matches the iSV57T sinking manual; both alarm inputs still read about 2.8-3 V with the drives running OK, so the alarm is not yet verified working
 - SBL-WIR-012 v2.0: 5 V PSU `JCPOWER JC-25-5`, External +5V WAGO, Star GND WAGO, F767 Motherboard `J12-2`
 
 ---
 
 ## Changelog
 
-- 2026-12-31: Correct Reel 1 ALM polarity to the Dec 31 bench wiring (`ALM+` plug pin 5 on `CN10-8` / `PF14`, `ALM-` plug pin 6 on `CN10-5`). Record that firmware `ALM+` on `PF14` is correct, that outboard Zio `J1`–`J4` are not populated, and the planned Reel 2 ALM landing (`ALM+` plug pin 5 on `PE4` / `CN9-16`, `ALM-` plug pin 6 on `CN9-12` GND). `CN9-23` stays the `SN65HVD230` CAN transceiver ground.
+- 2026-12-31: Correct Reel 1 ALM polarity to the Dec 31 bench wiring (`ALM+` plug pin 5 on `CN10-8` / `PF14`, `ALM-` plug pin 6 on `CN10-5`). Record that firmware `ALM+` on `PF14` is correct, that outboard Zio `J1`–`J4` are not populated, and the Reel 2 ALM landing (`ALM+` plug pin 5 on `PE4` / `CN9-16`, `ALM-` plug pin 6 on `CN9-12` GND). `CN9-23` stays the `SN65HVD230` CAN transceiver ground.
+- 2027-01-01: Merge `main` after PR #18. Keep Reel 2 pins, isolated alarms, the `alm` console command, and `REELn_DIR_CCW_LEVEL = GPIO_PIN_RESET`. Keep Reel 1 ALM wiring (`ALM+` pin 5 to `CN10-8`, `ALM-` pin 6 to `CN10-5`). Record the Jan 1 2027 bench status: wiring matches the manual, but the alarm is not yet verified working. Drive-end cable colors: pin 5 `ALM+` purple, pin 6 `ALM-` black.

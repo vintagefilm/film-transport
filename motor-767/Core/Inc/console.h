@@ -5,7 +5,10 @@
 
 #include <stdint.h>
 
+#include "panel_motor.h"
+
 void console_init(void);
+void console_bind_motor(panel_motor_t *motor);
 void console_puts(const char *text);
 void console_poll(void);
 void console_rx_isr(void);

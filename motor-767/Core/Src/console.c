@@ -5,6 +5,8 @@
 #include "cubemars_mit.h"
 #include "encoder_quad.h"
 #include "main.h"
+#include "alarm_cli.h"
+#include "panel_motor.h"
 #include "motor_hw.h"
 #include "panel_link.h"
 
@@ -53,6 +55,10 @@ static void console_wait_tx(void)
     }
   }
 }
+
+static panel_motor_t *bound_motor;
+static void console_wind(char *arg);
+static void console_alm(char *arg);
 
 static void console_write(const char *text, uint16_t len)
 {
@@ -104,6 +110,12 @@ static void console_help(void)
       "  enc stop             stop the live print\r\n"
       "  enc zero             zero all three encoders\r\n"
       "  enc zero 1|2|3       zero one encoder\r\n"
+      "  wind                 print feed/take-up A or B\r\n"
+      "  wind A A             set feed and take-up wind, stopped only\r\n"
+      "  alm                  print reel alarm config\r\n"
+      "  alm 1|2 on|off|normal|invert\r\n"
+      "                       off ignores that input; invert: low = alarm\r\n"
+      "                       invert can hide an unplugged wire, which reads high\r\n"
       "  can status           CAN1 HAL state, bitrate, tx/rx, errors\r\n"
       "  can scan             Exit Motor Mode probe of IDs 0x01..0x10\r\n"
       "  can enable [id]      Enter Motor Mode, default id 0x01\r\n"
@@ -725,6 +737,16 @@ static void console_exec(char *cmd)
     return;
   }
 
+  if (token_eq(cmd, "wind")) {
+    console_wind(arg);
+    return;
+  }
+
+  if (token_eq(cmd, "alm")) {
+    console_alm(arg);
+    return;
+  }
+
   if (token_eq(cmd, "can")) {
     console_can(arg);
     return;
@@ -813,6 +835,134 @@ void console_rx_isr(void)
   console_rx_rearm();
 }
 
+void console_bind_motor(panel_motor_t *motor)
+{
+  bound_motor = motor;
+}
+
+static uint8_t parse_wind_token(const char *text, uint8_t *wind)
+{
+  if (text == 0 || wind == 0) {
+    return 0u;
+  }
+  if ((text[0] == 'A' || text[0] == 'a') && text[1] == '\0') {
+    *wind = LINK_WIND_A;
+    return 1u;
+  }
+  if ((text[0] == 'B' || text[0] == 'b') && text[1] == '\0') {
+    *wind = LINK_WIND_B;
+    return 1u;
+  }
+  return 0u;
+}
+
+static void console_wind(char *arg)
+{
+  char *feed_txt;
+  char *take_txt;
+  uint8_t feed;
+  uint8_t take;
+  uint8_t accepted;
+  uint8_t reason;
+  char reply[48];
+  int n;
+
+  if (bound_motor == 0) {
+    console_puts("wind unavailable\r\n");
+    return;
+  }
+  if (arg == 0 || *arg == '\0') {
+    n = snprintf(reply, sizeof reply, "wind=%s alm1=%u alm2=%u\r\n",
+                 panel_motor_wind_text(bound_motor),
+                 (unsigned)bound_motor->alarm1,
+                 (unsigned)bound_motor->alarm2);
+    if (n > 0) {
+      console_write(reply, (uint16_t)n);
+    }
+    return;
+  }
+
+  split_arg(arg, &feed_txt, &take_txt);
+  if (*take_txt == '\0' && feed_txt[2] == '\0' && feed_txt[1] != '\0') {
+    char feed_one[2];
+    char take_one[2];
+    feed_one[0] = feed_txt[0];
+    feed_one[1] = '\0';
+    take_one[0] = feed_txt[1];
+    take_one[1] = '\0';
+    if (!parse_wind_token(feed_one, &feed) || !parse_wind_token(take_one, &take)) {
+      console_puts("usage: wind | wind A A | wind A B\r\n");
+      return;
+    }
+  } else if (!parse_wind_token(feed_txt, &feed) ||
+             !parse_wind_token(take_txt, &take)) {
+    console_puts("usage: wind | wind A A | wind A B\r\n");
+    return;
+  }
+
+  taskENTER_CRITICAL();
+  accepted = panel_motor_request_wind(bound_motor, 0u, feed, take, 0u);
+  reason = bound_motor->wind_ack_reason;
+  taskEXIT_CRITICAL();
+  if (!accepted) {
+    if (reason == LINK_WIND_MOVING) {
+      console_puts("wind refused: transport moving\r\n");
+    } else {
+      console_puts("wind refused: bad value\r\n");
+    }
+    return;
+  }
+  n = snprintf(reply, sizeof reply, "wind ok %s\r\n",
+               panel_motor_wind_text(bound_motor));
+  if (n > 0) {
+    console_write(reply, (uint16_t)n);
+  }
+}
+
+static void console_alm(char *arg)
+{
+  alarm_cli_t cmd;
+  char reply[64];
+  int n;
+  uint8_t on;
+  uint8_t invert;
+
+  if (bound_motor == 0) {
+    console_puts("alm unavailable\r\n");
+    return;
+  }
+  cmd = alarm_cli_parse(arg);
+  if (cmd.kind == ALARM_CLI_BAD) {
+    console_puts("usage: alm | alm 1|2 on|off|normal|invert\r\n");
+    return;
+  }
+  if (cmd.kind != ALARM_CLI_PRINT) {
+    taskENTER_CRITICAL();
+    on = (cmd.reel == 1u) ? bound_motor->alm1_on : bound_motor->alm2_on;
+    invert = (cmd.reel == 1u) ? bound_motor->alm1_invert : bound_motor->alm2_invert;
+    if (cmd.kind == ALARM_CLI_ON) {
+      on = 1u;
+    } else if (cmd.kind == ALARM_CLI_OFF) {
+      on = 0u;
+    } else if (cmd.kind == ALARM_CLI_NORMAL) {
+      invert = 0u;
+    } else if (cmd.kind == ALARM_CLI_INVERT) {
+      invert = 1u;
+    }
+    panel_motor_set_alarm_cfg(bound_motor, cmd.reel, on, invert);
+    taskEXIT_CRITICAL();
+  }
+  n = snprintf(reply, sizeof reply, "alm acfg=%s lat1=%u lat2=%u alm1=%u alm2=%u\r\n",
+               panel_motor_alarm_cfg_text(bound_motor),
+               (unsigned)bound_motor->lat1,
+               (unsigned)bound_motor->lat2,
+               (unsigned)bound_motor->alarm1,
+               (unsigned)bound_motor->alarm2);
+  if (n > 0) {
+    console_write(reply, (uint16_t)n);
+  }
+}
+
 void console_init(void)
 {
   rx_head = 0u;
@@ -822,7 +972,7 @@ void console_init(void)
   stream_sel = 0u;
   stream_drop = 0u;
   console_rx_rearm();
-  console_puts("console: help | enc | enc stream | enc stop | enc zero | can\r\n");
+  console_puts("console: help | enc | wind | alm | enc stream | enc stop | enc zero | can\r\n");
 }
 
 uint8_t console_streaming(void)

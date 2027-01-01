@@ -12,6 +12,7 @@
 #include "stm32f7xx_it.h"
 
 extern TIM_HandleTypeDef htim1;
+extern TIM_HandleTypeDef htim14;
 extern TIM_HandleTypeDef htim6;
 extern UART_HandleTypeDef huart3;
 extern UART_HandleTypeDef huart4;
@@ -67,6 +68,13 @@ void UART4_IRQHandler(void)
 void TIM1_UP_TIM10_IRQHandler(void)
 {
   HAL_TIM_IRQHandler(&htim1);
+}
+
+void TIM8_TRG_COM_TIM14_IRQHandler(void)
+{
+  /* TIM14 shares this vector with TIM8 trigger/commutation.
+   * TIM8 is an encoder and does not enable those interrupts. */
+  HAL_TIM_IRQHandler(&htim14);
 }
 
 void TIM6_DAC_IRQHandler(void)
