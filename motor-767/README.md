@@ -64,7 +64,7 @@ pulses).
 | Reel 2 ALM+ | PE4 | CN9 pin 16 | — | ALM+, drive plug pin 5, purple | input, pull-up, high = alarm |
 | Reel 2 ALM- | GND | CN9 pin 12 | — | ALM-, drive plug pin 6, black. Not the star-ground landing. | ground |
 | +5 V | — | — | — | PUL+ and DIR+ on External +5V WAGO, not `CN8-9`. Open check: confirm the physical 5 V source on each reel. | common anode |
-| GND | GND | CN7 pin 8 | — | FITTED Jan 1, 2027, 2:37-2:42 PM PT. Star GND WAGO to NUCLEO-F767ZI `CN7-8`. `PINOUT.md` lists `CN7-8` as GND. This replaces the old `J12-2` route on the abandoned carrier. JC-25-5 5 V `-V` and 24 V PSU `-V` (one tie, no motor current) go to Star GND WAGO. The 40 V PSU `-V` is not tied to the star for now. | |
+| GND | GND | CN7 pin 8 | — | FITTED Jan 1, 2027, 2:37-2:42 PM PT. Star GND WAGO to NUCLEO-F767ZI `CN7-8`. `PINOUT.md` lists `CN7-8` as GND. This replaces the old `J12-2` route on the abandoned carrier. JC-25-5 5 V `-V` goes to Star GND WAGO. 24 V PSU `-V` to the star is planned, not fitted. The 40 V PSU `-V` is not tied to the star for now. | |
 
 The open-drain pins only sink; External +5V WAGO pulls the opto LED.
 Do not enable the internal pull-ups on PUL or DIR, and do not switch
@@ -74,11 +74,15 @@ through the drive opto when released.
 
 Joanne confirmed on Jan 1, 2027 at 2:37-2:42 PM PT that the
 single-point star ground is fitted and the machine works normally.
-FITTED: JC-25-5 5 V `-V` to Star GND WAGO; 24 V PSU `-V` to Star GND
-WAGO (one tie, no motor current); Star GND WAGO to NUCLEO-F767ZI
-`CN7-8` GND. `PINOUT.md` lists `CN7-8` as GND. That tie replaces the
-old `J12-2` route on the abandoned carrier. Chart `W009` still names
-F767 Motherboard `J12-2`.
+FITTED: JC-25-5 5 V `-V` to Star GND WAGO; Star GND WAGO to
+NUCLEO-F767ZI `CN7-8` GND. `PINOUT.md` lists `CN7-8` as GND. That tie
+replaces the old `J12-2` route on the abandoned carrier. Chart `W009`
+still names F767 Motherboard `J12-2`.
+
+Joanne corrected at 2:43 PM PT: the 24 V PSU `-V` is not tied to the
+star yet. 24 V `-V` to Star GND WAGO is planned. It is recommended
+for the CAN1 common reference between the GL60 II and the
+`SN65HVD230`. It is not fitted.
 
 The 40 V PSU `-V` is not tied to the star for now. The lamp driver's
 signal grounds will tie it later. Do not add a second tie. Motor
