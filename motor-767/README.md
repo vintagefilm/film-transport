@@ -64,7 +64,7 @@ pulses).
 | Reel 2 ALM+ | PE4 | CN9 pin 16 | — | ALM+, drive plug pin 5, purple | input, pull-up, high = alarm |
 | Reel 2 ALM- | GND | CN9 pin 12 | — | ALM-, drive plug pin 6, black | ground |
 | +5 V | — | — | — | PUL+ and DIR+ on External +5V WAGO, not `CN8-9` | common anode |
-| GND | GND | F767 Motherboard `J12-2` | — | Star GND WAGO. Chart does not give a Zio number for `J12-2`. The Nucleo pin that Star GND WAGO / `J12-2` lands on is not yet confirmed on the bench. | |
+| GND | GND | F767 Motherboard `J12-2` | — | Star GND WAGO. Chart does not give a Zio number for `J12-2`. The Nucleo pin that Star GND WAGO / `J12-2` lands on is not yet confirmed on the bench. Joanne reported on Jan 1 2027, not yet metered, that no wire ties the JC-25-5 5 V supply to the Nucleo, not even ground, and that the Nucleo runs from USB only. The ALM circuit uses only the Nucleo's internal pull-up and Nucleo GND, so that tie does not affect ALM. It does matter for the PUL/DIR return path and must be metered. | |
 
 Join Star GND WAGO to the drive and the Nucleo. The open-drain pins
 only sink; External +5V WAGO pulls the opto LED. Do not enable the
@@ -74,6 +74,11 @@ push-pull.
 SBL-WIR-012 v2.0 replaces the old `CN10-5` / `CN7-8` common-ground tie
 with Star GND WAGO to F767 Motherboard `J12-2`. The Nucleo pin that
 Star GND WAGO / `J12-2` lands on is not yet confirmed on the bench.
+Joanne reported on Jan 1 2027, not yet metered, that no wire ties the
+JC-25-5 5 V supply to the Nucleo, not even ground, and that the Nucleo
+runs from USB only. The ALM circuit uses only the Nucleo's internal
+pull-up and Nucleo GND, so that tie does not affect ALM. It does
+matter for the PUL/DIR return path and must be metered.
 `CN10-5` remains the
 inner-row GND on UM1974 Table 19 and is the live Reel 1 `ALM-` landing.
 `CN10-9` is `PC2`, not ground.
