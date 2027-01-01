@@ -11,6 +11,11 @@
  * the default CCW level is SET. Reel 2 uses the same default until
  * it is measured.
  *
+ * Measure each reel alone, with no film joining the reels. A wrong
+ * level on one reel makes the two reels pull against each other.
+ * These levels do not change the frame counter. If both reels run
+ * backwards, flip both levels together. Do not correct that with wind.
+ *
  * Measure once, with the transport stopped and 40 V on:
  *   1. Jog Reel 1 slowly from the panel or the PC host.
  *   2. Watch the shaft from the front. If it turns clockwise, set

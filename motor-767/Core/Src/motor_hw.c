@@ -123,6 +123,13 @@ static void pwm_stop_reel1(void)
   __HAL_TIM_MOE_DISABLE_UNCONDITIONALLY(&htim1);
   pwm1_on = 0u;
   pul_released_pin(PUL_GPIO_Port, PUL_Pin);
+  /* Reel 2 may still be running. Hand the pulse count to TIM14. */
+  if (pwm2_on) {
+    __HAL_TIM_CLEAR_FLAG(&htim14, TIM_FLAG_UPDATE);
+    HAL_NVIC_SetPriority(TIM8_TRG_COM_TIM14_IRQn, 6, 0);
+    HAL_NVIC_EnableIRQ(TIM8_TRG_COM_TIM14_IRQn);
+    __HAL_TIM_ENABLE_IT(&htim14, TIM_IT_UPDATE);
+  }
 }
 
 static void pwm_stop_reel2(void)

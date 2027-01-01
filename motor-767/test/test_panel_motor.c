@@ -824,12 +824,20 @@ static void test_alarm_and_button(void)
   }
   CHECK(m.lat1 == 0u);
   CHECK(m.fault_latched == 0u);
+  CHECK(m.local_hold == 1u);
 
-  for (i = 0; i < 300u && m.reel1_pulses == 0u; i++) {
+  for (i = 0; i < 4000u && m.step_hz > 0u; i++) {
     tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
   }
-  CHECK(m.reel1_pulses == 1u);
-  CHECK(m.step_hz > 0u);
+  CHECK(m.step_hz == 0u);
+  CHECK(m.reel1_pulses == 0u);
+  CHECK(m.reel2_pulses == 0u);
+
+  tick_live(&m, LINK_TRANSPORT_STOP, LINK_PANEL_TENSION, 24u);
+  CHECK(m.local_hold == 0u);
+  for (i = 0; i < 400u && m.step_hz < 500u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
 
   /* B1 while the panel still says PLAY ramps to a stop and holds. */
   for (i = 0; i < 400u && m.step_hz < 500u; i++) {
@@ -1298,6 +1306,12 @@ static void test_independent_alarm_config(void)
   press_b1_alarms(&m, 0u, 1u);
   CHECK(m.lat1 == 0u);
   CHECK(m.lat2 == 1u);
+  CHECK(m.local_hold == 1u);
+  for (i = 0; i < 4000u && m.step_hz > 0u; i++) {
+    tick_live(&m, LINK_TRANSPORT_PLAY, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.step_hz == 0u);
+  CHECK(m.reel1_pulses == 0u);
 
   /* Invert: low means alarm. Raw high is OK, raw low latches. */
   panel_motor_init(&m);
@@ -1321,6 +1335,25 @@ static void test_independent_alarm_config(void)
   CHECK(m.lat2 == 0u);
 }
 
+static void test_alarm_cancels_step(void)
+{
+  panel_motor_t m;
+  uint32_t i;
+
+  panel_motor_init(&m);
+  make_taut(&m);
+  send_step(&m, 3u, 1);
+  for (i = 0; i < 80u && !m.step_active; i++) {
+    tick_live(&m, LINK_TRANSPORT_STOP, LINK_PANEL_TENSION, 24u);
+  }
+  CHECK(m.step_active == 1u);
+  panel_motor_tick_alarms(&m, 0u, 1u, 0u);
+  CHECK(m.lat1 == 1u);
+  CHECK(m.step_active == 0u);
+  CHECK(m.step_pending == 0u);
+  CHECK(m.reel2_pulses == 0u);
+}
+
 int main(void)
 {
   test_crc_and_parser();
@@ -1339,6 +1372,7 @@ int main(void)
   test_pwm_timing();
   test_wind_and_second_alarm();
   test_independent_alarm_config();
+  test_alarm_cancels_step();
 
   if (failures != 0) {
     fprintf(stderr, "%d check(s) failed\n", failures);

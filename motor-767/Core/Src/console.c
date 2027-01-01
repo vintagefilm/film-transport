@@ -115,6 +115,7 @@ static void console_help(void)
       "  alm                  print reel alarm config\r\n"
       "  alm 1|2 on|off|normal|invert\r\n"
       "                       off ignores that input; invert: low = alarm\r\n"
+      "                       invert can hide an unplugged wire, which reads high\r\n"
       "  can status           CAN1 HAL state, bitrate, tx/rx, errors\r\n"
       "  can scan             Exit Motor Mode probe of IDs 0x01..0x10\r\n"
       "  can enable [id]      Enter Motor Mode, default id 0x01\r\n"

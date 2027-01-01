@@ -316,6 +316,12 @@ static void latch_reels(panel_motor_t *m, uint8_t active1, uint8_t active2)
   }
 #endif
   refresh_fault(m);
+  /* A STEP is one shared move. If either reel latches, end it so the
+   * other reel cannot run past the pulse budget. PLAY may continue on
+   * the reel that is not latched. */
+  if ((active1 || active2) && (m->step_active || m->step_pending)) {
+    cancel_step(m);
+  }
   if (m->lat1 && m->lat2) {
     hard_stop(m);
   }
@@ -338,6 +344,12 @@ void panel_motor_set_alarm_cfg(panel_motor_t *m, uint8_t reel, uint8_t on,
     }
   }
   refresh_fault(m);
+  /* Clearing a latch must not restart a reel at the current speed. */
+  if (m->step_hz > 0u || m->step_active || m->step_pending ||
+      m->phase != MOTOR_PHASE_STOPPED) {
+    m->local_hold = 1u;
+    cancel_step(m);
+  }
 }
 
 const char *panel_motor_alarm_cfg_text(const panel_motor_t *m)
@@ -420,12 +432,10 @@ static void on_press(panel_motor_t *m)
       m->lat1 = 0u;
       m->lat2 = 0u;
       refresh_fault(m);
-      m->local_hold = 1u;
-      cancel_step(m);
     }
 #else
     /* Clear each reel whose input now reads OK. A reel still in alarm
-     * stays latched. The cleared reel may run again on the next tick. */
+     * stays latched. */
     if (m->lat1 && !active1) {
       m->lat1 = 0u;
     }
@@ -434,7 +444,17 @@ static void on_press(panel_motor_t *m)
     }
     refresh_fault(m);
 #endif
-    return;
+  }
+  /* B1 always stops a running or requested move, including the reel
+   * that is not latched. Clearing a latch must not restart at speed. */
+  if (m->phase != MOTOR_PHASE_STOPPED || m->step_hz > 0u ||
+      m->step_pending || m->step_active ||
+      m->panel_transport == LINK_TRANSPORT_PLAY ||
+      m->panel_transport == LINK_TRANSPORT_PLAY_REV ||
+      m->panel_transport == LINK_TRANSPORT_FAST_FWD ||
+      m->panel_transport == LINK_TRANSPORT_FAST_REV) {
+    m->local_hold = 1u;
+    cancel_step(m);
   }
   if (m->phase != MOTOR_PHASE_STOPPED || m->step_hz > 0u ||
       m->step_pending || m->step_active) {

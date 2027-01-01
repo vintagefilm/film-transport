@@ -144,6 +144,8 @@ WAIT STOP     dir=FWD hz=    0 rpm=  0.00 frame=0 tension=0 lamp=0 alm=0 fault=0
 
 Console `alm` prints the config. `alm 2 invert` treats a low Reel 2 pin as alarm. `alm 2 off` ignores Reel 2. The setting is RAM only and returns to both on, normal, at reboot.
 
+`invert` can hide a broken alarm wire. The input has a pull-up, so an unplugged wire reads high. In `normal` that is an alarm. In `invert` it reads as healthy. Find out why the pin is high before using `invert` with film. For the bench, `alm 2 off` is the honest way to ignore a stuck input.
+
 `LINK` / `WAIT` is the panel link. `tension` is the simulated taut
 flag (not merely the panel's request). `lamp` is the preview lamp.
 
@@ -291,8 +293,9 @@ generate rewrites those init functions.
 A-wind turns a reel counterclockwise from the front during forward
 motion. B-wind turns it clockwise. Reverse flips both. Default is A/A.
 `REEL1_DIR_CCW_LEVEL` and `REEL2_DIR_CCW_LEVEL` in `Core/Inc/reel_config.h`
-are the DIR levels that produce counterclockwise. Measure each once by
-jogging that reel slowly. Wind changes are accepted only while stopped.
+are the DIR levels that produce counterclockwise. Measure each reel alone,
+with no film joining the reels. These levels do not change the frame
+counter. If both reels run backwards, flip both levels together. Wind changes are accepted only while stopped.
 Reel 2 runs at the same commanded step rate as Reel 1. Diameter
 compensation is not in this build.
 
@@ -364,8 +367,9 @@ not assume a mid-pulse Nucleo reset will drop take-up torque.
 The drive can move as soon as its DC supply is on. Bring the Nucleo up
 first, confirm the console says `WAIT` and `STOP` with LD2 off, then
 apply motor power. LD1 blinks slowly until the panel link is up, then
-quickly. LD3 on means the drive has reported a fault and the pulses
-are cut; press B1 only after both ALM pins have gone low.
+quickly. LD3 on means Reel 1 is latched. LD2 on means Reel 2 is latched.
+Press B1 to clear each latch whose alarm input now reads OK. B1 also
+stops a reel that is still running.
 
 ## Bench test after this FreeRTOS build
 
@@ -382,9 +386,10 @@ Do not flash until Jo says so. Motor 24 V stays off for the first checks.
    PLAY must not start pulses until tension is taut and the lamp is off.
 6. With 24 V on and the film clear, PLAY at 6 fps and 24 fps, then STOP.
    Confirm direction and ramp. LD2 is Reel 2's latched alarm, not stepping.
-7. Trip either reel alarm (`PF14` or `PE4`). LD3 must light and both
-   TIM1 and TIM14 must stop on that tick. B1 clears the latch only after
-   both alarm pins are low.
+7. Trip Reel 1 (`PF14`). LD3 must light and TIM1 must stop. With
+   `REEL_ALARMS_LINKED` at 0, TIM14 may keep running. Trip Reel 2 (`PE4`).
+   LD2 must light and TIM14 must stop. B1 clears a latch only after that
+   reel's input reads OK, and B1 stops any reel that is still running.
 8. Unplug the panel UART. The shaft must ramp-stop within 1 s and stay
    stopped after the link returns until STOP, then a new PLAY.
 

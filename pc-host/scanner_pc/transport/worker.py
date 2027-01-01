@@ -46,6 +46,8 @@ class NucleoWorker(QThread):
         self._can_deadline = 0.0
         self._can_last = 0.0
         self._pending_can: tuple[str, float, float] | None = None
+        self._feed_wind = "A"
+        self._takeup_wind = "A"
 
     def open_mock(self, feed_wind: str = "A", takeup_wind: str = "A") -> None:
         self._queue.put(("open", "mock", "", NUCLEO_BAUD, feed_wind, takeup_wind))
@@ -181,6 +183,8 @@ class NucleoWorker(QThread):
             self.connected_changed.emit(False)
             return
         self._backend = backend
+        self._feed_wind = feed_wind
+        self._takeup_wind = takeup_wind
         self._streaming = False
         self._enc_waiting = False
         self._pending_zero = None
@@ -195,15 +199,7 @@ class NucleoWorker(QThread):
                 f"Connected to {port} at {baud} 8N1. "
                 "Status and enc commands are live. Transport buttons are not sent."
             )
-        setter = getattr(backend, "set_wind", None)
-        if callable(setter):
-            try:
-                ack = setter(feed_wind, takeup_wind)
-                self.log_line.emit("info", ack.message)
-                if not ack.applied:
-                    self.notice.emit(ack.message)
-            except TransportError as exc:
-                self.failed.emit(str(exc))
+        self._send_saved_wind(backend)
         # Pull the boot banner and the first status line without waiting a tick.
         try:
             self._emit_lines(backend.poll())
@@ -255,6 +251,9 @@ class NucleoWorker(QThread):
         except TransportError as exc:
             self.failed.emit(str(exc))
             return
+        if ack.applied:
+            self._feed_wind = feed
+            self._takeup_wind = takeup
         self.log_line.emit("info", ack.message)
         if not ack.applied:
             self.notice.emit(ack.message)
@@ -290,10 +289,29 @@ class NucleoWorker(QThread):
         if callable(snapshot):
             self.panel_changed.emit(snapshot())
 
+    def _send_saved_wind(self, backend) -> None:
+        setter = getattr(backend, "set_wind", None)
+        if not callable(setter):
+            return
+        try:
+            ack = setter(self._feed_wind, self._takeup_wind)
+        except TransportError as exc:
+            self.failed.emit(str(exc))
+            return
+        self.log_line.emit("info", ack.message)
+        if not ack.applied:
+            self.notice.emit(ack.message)
+
     def _emit_lines(self, lines: list[ConsoleLine]) -> None:
         from scanner_pc.transport.status_line import parse_encoder_line, parse_status_line
 
         for line in lines:
+            # A board reset prints the boot banner. Wind is RAM only, so
+            # resend the saved pair while this host is still connected.
+            if line.direction == "rx" and line.text.startswith("console: help"):
+                backend = self._backend
+                if backend is not None and backend.connected:
+                    self._send_saved_wind(backend)
             # The 4 Hz LINK line and the automatic enc poll are shown in the
             # encoder panel, not scrolled through the console log.
             if parse_status_line(line.text) is not None:
