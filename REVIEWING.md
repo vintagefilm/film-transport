@@ -66,5 +66,5 @@ isn't tied to a pull request goes in an issue.**
 
 - Read the verdict lines. Merge only when the review says ready and CI is
   green.
-- Hardware safety: flashing is done with the 24 V motor supply **off** until
-  Jo says otherwise.
+- Hardware safety: flashing is done with both the 40 V reel supply and the
+  24 V tension supply **off** until Jo says otherwise.

@@ -68,9 +68,12 @@ pulses).
 
 The open-drain pins only sink; External +5V WAGO pulls the opto LED.
 Do not enable the internal pull-ups on PUL or DIR, and do not switch
-those pins to push-pull. Open check: confirm the `PE9`, `PF13`, `PF9`,
-and `PE3` GPIO configs have no internal pull-up. Those pins see 5 V
-through the drive opto when released.
+those pins to push-pull. Closed check: `PE9`, `PF13`, `PF9`, and `PE3`
+are open-drain with `GPIO_NOPULL`. `motor-767.ioc` lines 175-176,
+182-183, 193-194, and 200-201. `MX_GPIO_Init` in `Core/Src/main.c`
+lines 421-443. `HAL_TIM_PWM_MspInit` in `Core/Src/stm32f7xx_hal_msp.c`
+lines 20-30 leaves `PE9` and `PF9` released. `Core/Src/motor_hw.c`
+lines 67-68 and 78-79 keep `GPIO_NOPULL`.
 
 Joanne confirmed on Jan 1, 2027 at 2:37-2:42 PM PT that the
 single-point star ground is fitted and the machine works normally.
@@ -99,8 +102,7 @@ inner-row GND on UM1974 Table 19 and is the live Reel 1 `ALM-` landing.
 star-ground landing.
 
 Open checks: where `PUL+` and `DIR+` on each reel physically get their
-5 V (External +5V WAGO, or the Nucleo's `CN8-9`); that `PE9`, `PF13`,
-`PF9`, and `PE3` have no internal pull-up; and alarm verification.
+5 V (External +5V WAGO, or the Nucleo's `CN8-9`); and alarm verification.
 
 Outboard Zio `J1`–`J4` screw-terminal headers are not populated (owner
 decision Dec 28, 2026). ALM wires land on the Nucleo pins directly.
@@ -410,7 +412,7 @@ stops a reel that is still running.
 
 ## Bench test after this FreeRTOS build
 
-Do not flash until Jo says so. Motor 24 V stays off for the first checks.
+Do not flash until Jo says so. Keep both the 40 V reel supply and the 24 V tension supply off while flashing.
 
 1. Build `make -C motor-767` and flash only when asked.
 2. Open COM3 at 115200 8N1. Confirm the boot line, `WAIT STOP`, and the
@@ -419,9 +421,9 @@ Do not flash until Jo says so. Motor 24 V stays off for the first checks.
    `enc 2` and `enc 3` still print; those encoders are no longer fitted.
 4. While the shaft is stopped, type `enc` and confirm the 4 Hz line
    keeps coming. The reply must not freeze LD1.
-5. With 24 V still off, send panel STOP / PLAY frames or use the panel.
+5. With the 40 V reel supply and the 24 V tension supply still off, send panel STOP / PLAY frames or use the panel.
    PLAY must not start pulses until tension is taut and the lamp is off.
-6. With 24 V on and the film clear, PLAY at 6 fps and 24 fps, then STOP.
+6. With the 40 V reel supply and the 24 V tension supply on and the film clear, PLAY at 6 fps and 24 fps, then STOP.
    Confirm direction and ramp. LD2 is Reel 2's latched alarm, not stepping.
 7. Trip Reel 1 (`PF14`). LD3 must light and TIM1 must stop. With
    `REEL_ALARMS_LINKED` at 0, TIM14 may keep running. Trip Reel 2 (`PE4`).
@@ -435,7 +437,7 @@ Do not flash until Jo says so. Motor 24 V stays off for the first checks.
 1. Keep the last known-good image: PR #14 commit `024ca260`, or the
    23 Dec flash `3cdedfee` if that is the image still on the board.
 2. Flash that `.bin` / `.elf` with STM32CubeProgrammer or the ST-LINK
-   drag-and-drop, 24 V off.
+   drag-and-drop, with the 40 V reel supply and the 24 V tension supply off.
 3. Confirm `WAIT STOP` on COM3 and that PLAY still needs tension and
    lamp-off.
 4. This FreeRTOS branch does not change `common/link_protocol.h` or any
