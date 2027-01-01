@@ -90,7 +90,7 @@ Grounds in use:
 
 Facing the machine: **Reel 1 Motor** is the feed reel on the left. **Reel 2 Motor** is the take-up reel on the right. Forward motion moves film from Reel 1 to Reel 2. The existing `CN10` drive wiring is Reel 1 Motor. Reel 2 Motor uses the `CN9` pins in the live table below.
 
-A-wind means that reel turns counterclockwise as seen from the front during forward motion. B-wind means clockwise. Reverse and rewind flip both reels. Default is A/A. `REEL1_DIR_CCW_LEVEL` and `REEL2_DIR_CCW_LEVEL` in `motor-767/Core/Inc/reel_config.h` record which DIR level produces counterclockwise; the owner measures each once by jogging that reel slowly.
+A-wind means that reel turns counterclockwise as seen from the front during forward motion. B-wind means clockwise. Reverse and rewind flip both reels. Default is A/A. `REEL1_DIR_CCW_LEVEL` and `REEL2_DIR_CCW_LEVEL` in `motor-767/Core/Inc/reel_config.h` record which DIR level produces counterclockwise. Both default to `GPIO_PIN_RESET`. Jan 1 2027 bench: both reel motors mounted shaft-facing opposite the reel face via belt, so CCW level inverted; verified by Joanne.
 
 Reel 2 Motor `PUL+` / `DIR+` follow the same External +5V WAGO rule as Reel 1. They are not on `CN8-9`.
 

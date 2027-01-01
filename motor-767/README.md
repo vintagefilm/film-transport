@@ -293,8 +293,10 @@ generate rewrites those init functions.
 A-wind turns a reel counterclockwise from the front during forward
 motion. B-wind turns it clockwise. Reverse flips both. Default is A/A.
 `REEL1_DIR_CCW_LEVEL` and `REEL2_DIR_CCW_LEVEL` in `Core/Inc/reel_config.h`
-are the DIR levels that produce counterclockwise. Measure each reel alone,
-with no film joining the reels. These levels do not change the frame
+are the DIR levels that produce counterclockwise. Both default to
+`GPIO_PIN_RESET`. Jan 1 2027 bench: both reel motors are mounted
+shaft-facing opposite the reel face via the belt, so the CCW level is
+inverted; verified by Joanne. These levels do not change the frame
 counter. If both reels run backwards, flip both levels together. Wind changes are accepted only while stopped.
 Reel 2 runs at the same commanded step rate as Reel 1. Diameter
 compensation is not in this build.
