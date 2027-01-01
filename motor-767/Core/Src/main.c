@@ -32,6 +32,7 @@ TIM_HandleTypeDef htim1;
 TIM_HandleTypeDef htim3;
 TIM_HandleTypeDef htim4;
 TIM_HandleTypeDef htim8;
+TIM_HandleTypeDef htim14;
 UART_HandleTypeDef huart3;
 UART_HandleTypeDef huart4;
 CAN_HandleTypeDef hcan1;
@@ -44,6 +45,7 @@ static void MX_TIM1_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_TIM4_Init(void);
 static void MX_TIM8_Init(void);
+static void MX_TIM14_Init(void);
 static void MX_USART3_UART_Init(void);
 static void MX_UART4_Init(void);
 static void MX_CAN1_Init(void);
@@ -99,11 +101,13 @@ int main(void)
   MX_TIM3_Init();
   MX_TIM4_Init();
   MX_TIM8_Init();
+  MX_TIM14_Init();
   MX_CAN1_Init();
   __HAL_DBGMCU_FREEZE_TIM1();
   __HAL_DBGMCU_FREEZE_TIM3();
   __HAL_DBGMCU_FREEZE_TIM4();
   __HAL_DBGMCU_FREEZE_TIM8();
+  __HAL_DBGMCU_FREEZE_TIM14();
   __HAL_DBGMCU_FREEZE_IWDG();
 
   /* USER CODE BEGIN 2 */
@@ -264,6 +268,31 @@ static void MX_TIM8_Init(void)
   }
 }
 
+static void MX_TIM14_Init(void)
+{
+  TIM_OC_InitTypeDef oc = {0};
+
+  /* TIM14 is on APB1, 108 MHz. PF9 TIM14_CH1 AF9 is Reel 2 PUL-.
+   * Same PWM shape as TIM1: not started at boot. */
+  htim14.Instance = TIM14;
+  htim14.Init.Prescaler = 0;
+  htim14.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim14.Init.Period = 65535;
+  htim14.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim14.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
+  if (HAL_TIM_PWM_Init(&htim14) != HAL_OK) {
+    Error_Handler();
+  }
+
+  oc.OCMode = TIM_OCMODE_PWM1;
+  oc.Pulse = 0;
+  oc.OCPolarity = TIM_OCPOLARITY_LOW;
+  oc.OCFastMode = TIM_OCFAST_DISABLE;
+  if (HAL_TIM_PWM_ConfigChannel(&htim14, &oc, TIM_CHANNEL_1) != HAL_OK) {
+    Error_Handler();
+  }
+}
+
 static void MX_TIM1_Init(void)
 {
   TIM_OC_InitTypeDef oc = {0};
@@ -383,6 +412,8 @@ static void MX_GPIO_Init(void)
   /* Release the step lines before the mode bits turn the driver on. */
   HAL_GPIO_WritePin(PUL_GPIO_Port, PUL_Pin, GPIO_PIN_SET);
   HAL_GPIO_WritePin(DIR_GPIO_Port, DIR_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(PUL2_GPIO_Port, PUL2_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(DIR2_GPIO_Port, DIR2_Pin, GPIO_PIN_SET);
   HAL_GPIO_WritePin(LD1_GPIO_Port, LD1_Pin, GPIO_PIN_RESET);
   HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin, GPIO_PIN_RESET);
   HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin, GPIO_PIN_RESET);
@@ -399,10 +430,27 @@ static void MX_GPIO_Init(void)
   gpio.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(DIR_GPIO_Port, &gpio);
 
+  gpio.Pin = PUL2_Pin;
+  gpio.Mode = GPIO_MODE_OUTPUT_OD;
+  gpio.Pull = GPIO_NOPULL;
+  gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+  HAL_GPIO_Init(PUL2_GPIO_Port, &gpio);
+
+  gpio.Pin = DIR2_Pin;
+  gpio.Mode = GPIO_MODE_OUTPUT_OD;
+  gpio.Pull = GPIO_NOPULL;
+  gpio.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(DIR2_GPIO_Port, &gpio);
+
   gpio.Pin = ALM_Pin;
   gpio.Mode = GPIO_MODE_INPUT;
   gpio.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(ALM_GPIO_Port, &gpio);
+
+  gpio.Pin = ALM2_Pin;
+  gpio.Mode = GPIO_MODE_INPUT;
+  gpio.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(ALM2_GPIO_Port, &gpio);
 
   /* B1 has an external pulldown on MB1137. Pressed = high. */
   gpio.Pin = B1_Pin;
@@ -451,8 +499,11 @@ void Error_Handler(void)
   __disable_irq();
   if (pins_ready) {
     (void)HAL_TIM_PWM_Stop(&htim1, TIM_CHANNEL_1);
+    (void)HAL_TIM_PWM_Stop(&htim14, TIM_CHANNEL_1);
     HAL_GPIO_WritePin(PUL_GPIO_Port, PUL_Pin, GPIO_PIN_SET);
     HAL_GPIO_WritePin(DIR_GPIO_Port, DIR_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(PUL2_GPIO_Port, PUL2_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(DIR2_GPIO_Port, DIR2_Pin, GPIO_PIN_SET);
     HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin, GPIO_PIN_SET);
   }
   while (1) {

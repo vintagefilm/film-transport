@@ -37,6 +37,13 @@
  *        The motor board sets its frame counter to 0 at the current film
  *        position and carries on counting from there.
  *
+ *   0x13 WIND         optional. The U575 panel does not send this today.
+ *        u8 seq | u8 feed_wind | u8 takeup_wind
+ *        wind: 0 = A (counterclockwise from the front during forward),
+ *              1 = B (clockwise). Accepted only while the transport is
+ *              stopped. A request while the film is moving is refused
+ *              and answered with WIND_ACK accepted=0.
+ *
  * Motor board -> panel
  *   0x80 TELEMETRY    about 10 times a second
  *        u8 version | u8 transport | u16 flags | i32 frame | u16 fps x100 | u8 panel_rx
@@ -49,6 +56,13 @@
  *                   panel has seen this byte, a count that stops changing for
  *                   LINK_LOSS_MS means the panel->motor wire is broken, and
  *                   the panel shows LINK LOST and latches STOP.
+ *        Extra bytes, ignored by a receiver that only reads the 11-byte prefix:
+ *        u8 feed_wind | u8 takeup_wind | u8 alm1 | u8 alm2 | u8 wind_refuse
+ *        wind_refuse is 1 after a WIND request that arrived while moving.
+ *
+ *   0x81 WIND_ACK     reply to WIND
+ *        u8 seq | u8 accepted | u8 feed_wind | u8 takeup_wind | u8 reason
+ *        reason: 0 accepted, 1 transport moving, 2 bad wind value.
  *
  * Values
  *   transport: LINK_TRANSPORT_* below
@@ -80,7 +94,15 @@
 #define LINK_PANEL_STATE      0x10
 #define LINK_STEP             0x11
 #define LINK_COUNTER_RESET    0x12
+#define LINK_WIND             0x13
 #define LINK_TELEMETRY        0x80
+#define LINK_WIND_ACK         0x81
+
+#define LINK_WIND_A           0u
+#define LINK_WIND_B           1u
+#define LINK_WIND_OK          0u
+#define LINK_WIND_MOVING      1u
+#define LINK_WIND_BAD         2u
 
 /* PANEL_STATE flags */
 #define LINK_PANEL_TENSION        0x01

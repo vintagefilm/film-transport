@@ -81,9 +81,18 @@ Grounds in use:
 | Point | In use for | Status |
 |---|---|---|
 | Star GND WAGO | 5 V PSU `-V` (`W005`), F767 Motherboard `J12-2` (`W009`), Gate Counter Encoder `0V` (`W034`), Reel 1 Motor `ALM+` (`W023`) | LIVE |
+| `CN9-12` | Reel 2 Motor `ALM-` plug pin 6 | LIVE |
 | `CN8-11` | 3-wire `UART4` panel-link ground (`W090`). `CN8-13` is also GND on UM1974 Table 19; the wire in use is pin 11 | LIVE |
 | `CN10-5` | Former Reel 1 Motor `ALM+` tie. Chart `W023` says this was `CN10-5`. Replaced by Star GND WAGO | Replaced |
 | `CN7-8` | Former Gate Counter Encoder bench-test ground. Chart `W009` replaces the old `CN7-8` / `CN10-5` ground tie | Replaced |
+
+### Reel assignment
+
+Facing the machine: **Reel 1 Motor** is the feed reel on the left. **Reel 2 Motor** is the take-up reel on the right. Forward motion moves film from Reel 1 to Reel 2. The existing `CN10` drive wiring is Reel 1 Motor. Reel 2 Motor uses the `CN9` pins in the live table below.
+
+A-wind means that reel turns counterclockwise as seen from the front during forward motion. B-wind means clockwise. Reverse and rewind flip both reels. Default is A/A. `REEL1_DIR_CCW_LEVEL` and `REEL2_DIR_CCW_LEVEL` in `motor-767/Core/Inc/reel_config.h` record which DIR level produces counterclockwise. Both default to `GPIO_PIN_RESET`. Jan 1 2027 bench: both reel motors mounted shaft-facing opposite the reel face via belt, so CCW level inverted; verified by Joanne.
+
+Reel 2 Motor `PUL+` / `DIR+` follow the same External +5V WAGO rule as Reel 1. They are not on `CN8-9`.
 
 ### Live verified bench wiring
 
@@ -92,9 +101,13 @@ Zio pin checked against UM1974 Rev 11 Table 19 and `motor-767/` (`motor-767.ioc`
 | Zio Pin | MCU Pin | Peripheral / Mode | Connected To | Wire / Notes | Status |
 |---|---|---|---|---|---|
 | `CN10-4` | `PE9` (`FT`) | `TIM1_CH1` AF1, open-drain, no pull. Firmware name `PUL-` (STEP). | Reel 1 Motor `PUL-` (`iSV57T-180S`) | Sinks only. Chart `W020`, `J1-13`. Anode `PUL+` is External +5V WAGO (`W018`), not `CN8-9`. Joanne confirmed that on Dec 27, 2026. | LIVE |
-| `CN10-2` | `PF13` (`FT`) | GPIO output, open-drain, no pull. Firmware name `DIR-`. | Reel 1 Motor `DIR-` | Sinks only. Chart `W021`, `J1-15`. Anode `DIR+` is External +5V WAGO (`W019`), not `CN8-9`. Joanne confirmed that on Dec 27, 2026. Forward releases the pin; reverse sinks it. | LIVE |
+| `CN10-2` | `PF13` (`FT`) | GPIO output, open-drain, no pull. Firmware name `DIR-`. | Reel 1 Motor `DIR-` | Sinks only. Chart `W021`, `J1-15`. Anode `DIR+` is External +5V WAGO (`W019`), not `CN8-9`. Joanne confirmed that on Dec 27, 2026. DIR level for counterclockwise is `REEL1_DIR_CCW_LEVEL`. | LIVE |
 | `CN10-8` | `PF14` (`FT`) | GPIO input, pull-up. | Reel 1 Motor `ALM-`, drive plug pin 6 | Chart `W022`, `J1-18`. Low while healthy, high on a latched fault. Firmware treats high as fault. CubeMX label and the `main.h` comment still say `ALM+`; the bench wire is plug pin 6 (`ALM-`). | LIVE |
 | `CN10-5` | GND | Ground | Former Reel 1 Motor `ALM+` and signal-ground tie | Inner-row GND on UM1974 Table 19. Chart `W023` moves `ALM+` to Star GND WAGO. Chart `W009` replaces the old `CN10-5` ground tie with F767 Motherboard `J12-2`. | Replaced |
+| `CN9-28` | `PF9` (`FT`) | `TIM14_CH1` AF9, open-drain, no pull. Firmware name Reel 2 `PUL-`. | Reel 2 Motor `iSV57T-180S` `PUL-` | Take-up reel, right, facing the machine. UM1974 Rev 11 Table 19: `CN9-28` is D63 / `PF9`. DS11532 Table 11: `PF9` is `FT`. DS11532 Table 13: `PF9` AF9 is `TIM14_CH1`. Same open-drain, no-pull, very-high-speed setup as Reel 1 `PE9`. Sinks only. `PUL+` is on External +5V WAGO. | LIVE |
+| `CN9-22` | `PE3` (`FT`) | GPIO output, open-drain, no pull. Firmware name Reel 2 `DIR-`. | Reel 2 Motor `iSV57T-180S` `DIR-` | UM1974 Table 19: `CN9-22` is D60 / `PE3`. DS11532 Table 11: `PE3` is `FT`. `PE3` has no timer channel. Same open-drain GPIO as Reel 1 `PF13`. `DIR+` is on External +5V WAGO. DIR level for counterclockwise is `REEL2_DIR_CCW_LEVEL`. | LIVE |
+| `CN9-16` | `PE4` (`FT`) | GPIO input, pull-up. Firmware name Reel 2 `ALM+`. | Reel 2 Motor `ALM+`, drive plug pin 5 | UM1974 Table 19: `CN9-16` is D57 / `PE4`. High = alarm (`alm2`). With `REEL_ALARMS_LINKED` at 0, a Reel 2 alarm stops and latches only Reel 2. Set `REEL_ALARMS_LINKED` to 1 before real film runs so either alarm stops both reels. | LIVE |
+| `CN9-12` | GND | Ground | Reel 2 Motor `ALM-`, drive plug pin 6 | UM1974 Table 19: `CN9-12` is GND. | LIVE |
 | `CN8-9` | `+5V` | 5 V output from the Nucleo | Not a source on SBL-WIR-012 v2.0 | Does not feed the Gate Counter Encoder, `PUL+`, or `DIR+`. Those loads are on External +5V WAGO. What remains on `CN8-9` is not recorded. The chart does not say this pin is free. Never join external +5 V to this pin. | Not recorded |
 | `CN8-6` | `PC10` (`FT`) | `UART4_TX` AF8, 115200 8N1, 3.3 V | Panel `PC11` RX (`USART3` on the U575) | TX and RX are crossed. Pull-up in `HAL_UART_MspInit`. | Live |
 | `CN8-8` | `PC11` (`FT`) | `UART4_RX` AF8, 115200 8N1, 3.3 V | Panel `PC10` TX (`USART3` on the U575) | Crossed with the row above. | Live |
@@ -134,8 +147,8 @@ These are configured in `motor-767.ioc`. They are not free for a new assignment.
 |---|---|---|
 | `PC13` | GPIO input, no pull | B1 user button, active high. On the board, not a Zio signal in UM1974 Table 19. |
 | `PB0` | GPIO output | LD1 green. Also **`CN10-31`** (D33) in UM1974 Table 19, with `SB120` ON tying the LED to `PB0`. Do not reuse `CN10-31`. |
-| `PB7` | GPIO output | LD2 blue (`SB139` ON). Not a Zio pin in UM1974 Table 19. |
-| `PB14` | GPIO output | LD3 red (`SB118` ON). Not a Zio pin in UM1974 Table 19. |
+| `PB7` | GPIO output | LD2 blue (`SB139` ON). Reel 2 alarm latched. This replaces the earlier use of LD2 as "motor stepping". Not a Zio pin in UM1974 Table 19. |
+| `PB14` | GPIO output | LD3 red (`SB118` ON). Reel 1 alarm latched. Not a Zio pin in UM1974 Table 19. |
 | `PD8` | `USART3_TX` AF7 | ST-LINK VCP TX. CubeMX label is `STLK_RX` (the ST-LINK side). `SB5`/`SB6` ON. |
 | `PD9` | `USART3_RX` AF7 | ST-LINK VCP RX. CubeMX label is `STLK_TX`. |
 | `PH0` | HSE bypass, 8 MHz from ST-LINK MCO | Clock input. Not a GPIO. |
@@ -243,7 +256,7 @@ Until that PR, treat every `TBD (verify)` cell as unassigned at the connector ev
 
 ## Sources
 
-- `motor-767/motor-767.ioc`, `motor-767/Core/Inc/main.h`, `motor-767/Core/Src/main.c`, `motor-767/Core/Src/stm32f7xx_hal_msp.c`, `motor-767/README.md`
+- `motor-767/motor-767.ioc`, `motor-767/Core/Inc/main.h`, `motor-767/Core/Inc/reel_config.h`, `motor-767/Core/Src/main.c`, `motor-767/Core/Src/stm32f7xx_hal_msp.c`, `motor-767/README.md`
 - `panel/STM32U575ZI_NUCLEO_RVA35HI.ioc`, `panel/Core/Inc/main.h`, `panel/Core/Inc/input_link.h`, `panel/Core/Src/input_link.c`, `panel/Core/Src/machine_link.c`, `panel/readme.md`
 - `common/link_protocol.h`, root `README.md`
 - UM1974 Rev 11: Table 6, Table 11, Table 12, Table 19, §7.4.1, §7.15

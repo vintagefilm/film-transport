@@ -1,7 +1,8 @@
 # 767 motor control board
 
-NUCLEO-F767ZI (`MB1137`, `STM32F767ZIT6`) firmware for one StepperOnline
-`iSV57T-180S` integrated servo. The panel tells it what to do over a
+NUCLEO-F767ZI (`MB1137`, `STM32F767ZIT6`) firmware for two StepperOnline
+`iSV57T-180S` integrated servos: Reel 1 Motor (feed, left) and Reel 2 Motor
+(take-up, right). The panel tells it what to do over a
 3.3 V UART; this board steps the drive and sends telemetry back. The
 firmware is STM32 HAL, in the shape STM32CubeIDE 1.18 expects (`.ioc`,
 `.project`, `.cproject`, `Core/`, vendored HAL, CMSIS, and the CubeMX
@@ -45,17 +46,22 @@ make -C motor-767 test     # host tests of the link and the motion
 
 ## Wiring
 
-Common-anode, 5 V opto inputs. `PE9`, `PF13` and `PF14` are 5 V
-tolerant (DS11532 Table 11). The drive has **no enable input**: it is
-enabled whenever its supply is on, so the firmware never drives an
-enable pin. It boots with the motor stopped (TIM1 off, `PE9` and
-`PF13` open-drain, high-Z, no step pulses).
+Common-anode, 5 V opto inputs. `PE9`, `PF13`, `PF14`, `PF9`, `PE3`
+and `PE4` are 5 V tolerant (DS11532 Table 11). Each drive has **no
+enable input**: it is enabled whenever its supply is on, so the
+firmware never drives an enable pin. It boots with both reels stopped
+(TIM1 and TIM14 off, the PUL and DIR pins open-drain, high-Z, no step
+pulses).
 
 | Signal | MCU | Nucleo | Zio J1 | Drive | GPIO |
 |---|---|---|---|---|---|
-| PUL- | PE9 `TIM1_CH1` | CN10 pin 4 | J1-13 | PUL- | AF open-drain, no pull |
-| DIR- | PF13 | CN10 pin 2 | J1-15 | DIR- | output open-drain, no pull |
-| ALM | PF14 | CN10 pin 8 | J1-18 | see below | input, pull-up |
+| Reel 1 PUL- | PE9 `TIM1_CH1` | CN10 pin 4 | J1-13 | PUL- | AF open-drain, no pull |
+| Reel 1 DIR- | PF13 | CN10 pin 2 | J1-15 | DIR- | output open-drain, no pull |
+| Reel 1 ALM | PF14 | CN10 pin 8 | J1-18 | see below | input, pull-up |
+| Reel 2 PUL- | PF9 `TIM14_CH1` | CN9 pin 28 | — | PUL- | AF open-drain, no pull |
+| Reel 2 DIR- | PE3 | CN9 pin 22 | — | DIR- | output open-drain, no pull |
+| Reel 2 ALM+ | PE4 | CN9 pin 16 | — | plug pin 5 | input, pull-up, high = alarm |
+| Reel 2 ALM- | GND | CN9 pin 12 | — | plug pin 6 | ground |
 | +5 V | — | — | — | PUL+ and DIR+ on External +5V WAGO, not `CN8-9` | common anode |
 | GND | GND | F767 Motherboard `J12-2` | — | Star GND WAGO. Chart does not give a Zio number for `J12-2` | |
 
@@ -118,19 +124,27 @@ On-board only:
 
 | Function | Pin | Level |
 |---|---|---|
-| B1 blue button | PC13 | pressed = high. Clears a latched ALM once `PF14` is low, and ramp-stops a running shaft. The shaft stays stopped until the panel sends STOP (or PAUSE) and then a new run. |
+| B1 blue button | PC13 | pressed = high. Clears each reel latch whose alarm input currently reads OK. A reel still in alarm stays latched. With no latch, B1 ramp-stops a running shaft and holds until STOP or PAUSE. |
 | LD1 green | PB0 | Fast blink while the panel link is alive, slow blink while waiting for a `PANEL_STATE`. Active high. |
-| LD2 blue | PB7 | On while the motor is stepping |
-| LD3 red | PB14 | On while an ALM fault is latched |
+| LD2 blue | PB7 | On while Reel 2 alarm is latched. This replaces the earlier "stepping" use of LD2. |
+| LD3 red | PB14 | On while Reel 1 alarm is latched |
 | ST-LINK VCP | PD8 TX, PD9 RX (`USART3`, AF7) | 115200 8N1 |
 
 The console prints one status line about four times a second.
 Type `help` for the encoder and CAN1 bench commands.
 
 ```
-LINK PLAY     dir=FWD hz= 6000 rpm= 90.00 frame=12 tension=1 lamp=0 alm=0 fault=0
-WAIT STOP     dir=FWD hz=    0 rpm=  0.00 frame=0 tension=0 lamp=0 alm=0 fault=0
+LINK PLAY     dir=FWD hz= 6000 rpm= 90.00 frame=12 tension=1 lamp=0 alm=0 fault=0 drop=0 err=0 wind=AA alm1=0 alm2=0 lat1=0 lat2=0 acfg=1N2N
+WAIT STOP     dir=FWD hz=    0 rpm=  0.00 frame=0 tension=0 lamp=0 alm=0 fault=0 drop=0 err=0 wind=AA alm1=0 alm2=0 lat1=0 lat2=0 acfg=1N2N
 ```
+
+`wind` is feed then take-up (`AA`, `AB`, `BA`, `BB`). `alm1` and `alm2` are the raw pin levels (1 = pin high). `lat1` and `lat2` are the latched faults. `alm` and `fault` are 1 when either reel is latched. `acfg` is the alarm config, for example `1N2N`: `N` normal (high = alarm), `I` invert (low = alarm), `X` off.
+
+`REEL_ALARMS_LINKED` in `motion/panel_motor.h` defaults to 0, so a reel alarm stops and latches only that reel. Set it to 1 before real film runs, so one drive fault stops both reels.
+
+Console `alm` prints the config. `alm 2 invert` treats a low Reel 2 pin as alarm. `alm 2 off` ignores Reel 2. The setting is RAM only and returns to both on, normal, at reboot.
+
+`invert` can hide a broken alarm wire. The input has a pull-up, so an unplugged wire reads high. In `normal` that is an alarm. In `invert` it reads as healthy. Find out why the pin is high before using `invert` with film. For the bench, `alm 2 off` is the honest way to ignore a stuck input.
 
 `LINK` / `WAIT` is the panel link. `tension` is the simulated taut
 flag (not merely the panel's request). `lamp` is the preview lamp.
@@ -195,9 +209,10 @@ Bench rules (`BENCH_SIM_TENSION` is 1; there is no dancer input yet):
    latches the same way, even if the shaft has not started yet. Lamp
    off or tension back on does not resume that request. The tension
    timer starts again once the link is back.
-5. `PF14` high stops TIM1 on that tick (no ramp), latches `fault`, and
-   lights LD3. B1 clears the latch only after `PF14` is low again, and
-   the motor stays stopped.
+5. With `REEL_ALARMS_LINKED` at 0, `PF14` stops and latches only Reel 1
+   (LD3) and `PE4` stops and latches only Reel 2 (LD2). The other reel
+   keeps running. B1 clears each latch whose input now reads OK. Set
+   `REEL_ALARMS_LINKED` to 1 before real film runs.
 6. B1 while the shaft is moving (or a step is queued) is a local
    ramp-stop. It holds through later PLAY frames until the panel sends
    STOP or PAUSE, so the next run is a new request.
@@ -239,7 +254,7 @@ The firmware does not read the switches.
 | `motion/motor_pwm.c` | 16-bit PSC/ARR/CCR for ~50% duty and a minimum pulse width. No HAL. |
 | `motion/gate_z.c` | Z-index latch and 500-count ringing blanking. No HAL. |
 | `Core/Src/panel_link.c` | UART4 ring, `HAL_UART_Receive_IT`, error rearm, telemetry TX. |
-| `Core/Src/motor_hw.c` | TIM1 pulse count and STEP budget, the open-drain pins, LEDs, the 4 Hz log. |
+| `Core/Src/motor_hw.c` | TIM1 and TIM14 pulse output, STEP budget, the open-drain pins, LEDs, the 4 Hz log. |
 | `Core/Src/encoder_quad.c` | TIM3/TIM4/TIM8 32-bit unwrap, Z-index count, `EXTI15_10`. |
 | `Core/Src/console.c` | USART3 bench commands for the three encoders and CAN1. |
 | `Core/Src/can_bench.c` | HAL CAN1 start, filter, TX/RX. Boot never transmits. |
@@ -257,13 +272,14 @@ The firmware does not read the switches.
 
 | Task | Priority | Period | Role |
 |---|---|---|---|
-| MotionTask | realtime (48) | 1 ms | Panel drain, encoder unwrap, `panel_motor_tick`, TIM1 apply, telemetry, IWDG refresh. |
+| MotionTask | realtime (48) | 1 ms | Panel drain, encoder unwrap, `panel_motor_tick_alarms`, TIM1 and TIM14 apply, telemetry, IWDG refresh. |
 | CameraTriggerTask | high (40) | 1 ms | Reserved. Does not trigger a camera. |
 | TensionTask | above normal (32) | 5 ms | Reserved. Closed-loop tension is not implemented. The simulated 1 s taut delay stays in `panel_motor_tick`. |
 | ConsoleTask | normal (24) | 1 ms | USART3 commands, CAN drain, 4 Hz `LINK` line. USART3 TX is interrupt-driven, so a long `enc` or `help` reply does not delay MotionTask. |
 | defaultTask | low (8) | 100 ms | CubeMX idle task. |
 
-TIM1 still makes the step pulses. TIM3, TIM4 and TIM8 still count the
+TIM1 still makes Reel 1 step pulses. TIM14 `CH1` on `PF9` makes Reel 2
+step pulses at the same commanded rate. TIM3, TIM4 and TIM8 still count the
 encoders. Only ENC1, the Gate Counter Encoder, is still fitted. ENC2 and
 ENC3 support stays in the firmware so the existing `enc` lines keep the
 same names and fields.
@@ -274,15 +290,29 @@ in the `.ioc`. Keep the 216 MHz HSE clock, CAN1 timing, and the
 open-drain PUL/DIR setup in the `USER CODE` sections: a fresh CubeMX
 generate rewrites those init functions.
 
-Forward leaves the DIR opto off (pin released). Reverse sinks DIR.
-Swap `DIR_LEVEL_FWD` / `DIR_LEVEL_REV` in `Core/Src/motor_hw.c` if the
-shaft runs the wrong way, and only while pulses are off.
+A-wind turns a reel counterclockwise from the front during forward
+motion. B-wind turns it clockwise. Reverse flips both. Default is A/A.
+`REEL1_DIR_CCW_LEVEL` and `REEL2_DIR_CCW_LEVEL` in `Core/Inc/reel_config.h`
+are the DIR levels that produce counterclockwise. Both default to
+`GPIO_PIN_RESET`. Jan 1 2027 bench: both reel motors are mounted
+shaft-facing opposite the reel face via the belt, so the CCW level is
+inverted; verified by Joanne. These levels do not change the frame
+counter. If both reels run backwards, flip both levels together. Wind changes are accepted only while stopped.
+Reel 2 runs at the same commanded step rate as Reel 1. Diameter
+compensation is not in this build.
+
+Console: `wind` prints the current pair. `wind A B` sets feed A and
+take-up B while stopped, and answers `wind refused: transport moving`
+otherwise. UART4 accepts `LINK_WIND` (`0x13`) and replies `LINK_WIND_ACK`.
+The U575 panel ignores those frames.
 
 ## Still open
 
-Feed and take-up motors, the framing motor, a real dancer arm (this
-build only simulates the 1 s tension delay), the preview lamp output,
-what framing −500..+500 means in steps, and a real LIMIT input.
+Reel diameter compensation and the dancer loop, the framing motor, a
+real dancer arm (this build only simulates the 1 s tension delay), the
+preview lamp output, what framing −500..+500 means in steps, and a real
+LIMIT input. Both reel motors currently run at the same commanded step
+rate.
 `BENCH_SIM_TENSION` in `motion/panel_motor.h` is the switch for the
 simulated taut delay.
 
@@ -339,8 +369,9 @@ not assume a mid-pulse Nucleo reset will drop take-up torque.
 The drive can move as soon as its DC supply is on. Bring the Nucleo up
 first, confirm the console says `WAIT` and `STOP` with LD2 off, then
 apply motor power. LD1 blinks slowly until the panel link is up, then
-quickly. LD3 on means the drive has reported a fault and the pulses
-are cut; press B1 only after the ALM pin has gone low.
+quickly. LD3 on means Reel 1 is latched. LD2 on means Reel 2 is latched.
+Press B1 to clear each latch whose alarm input now reads OK. B1 also
+stops a reel that is still running.
 
 ## Bench test after this FreeRTOS build
 
@@ -356,9 +387,11 @@ Do not flash until Jo says so. Motor 24 V stays off for the first checks.
 5. With 24 V still off, send panel STOP / PLAY frames or use the panel.
    PLAY must not start pulses until tension is taut and the lamp is off.
 6. With 24 V on and the film clear, PLAY at 6 fps and 24 fps, then STOP.
-   Confirm direction, ramp, and LD2.
-7. Trip ALM or raise `PF14`. LD3 must light and TIM1 must stop on that
-   tick. B1 clears the latch only after `PF14` is low.
+   Confirm direction and ramp. LD2 is Reel 2's latched alarm, not stepping.
+7. Trip Reel 1 (`PF14`). LD3 must light and TIM1 must stop. With
+   `REEL_ALARMS_LINKED` at 0, TIM14 may keep running. Trip Reel 2 (`PE4`).
+   LD2 must light and TIM14 must stop. B1 clears a latch only after that
+   reel's input reads OK, and B1 stops any reel that is still running.
 8. Unplug the panel UART. The shaft must ramp-stop within 1 s and stay
    stopped after the link returns until STOP, then a new PLAY.
 

@@ -17,13 +17,17 @@ void HAL_MspInit(void)
 
 void HAL_TIM_PWM_MspInit(TIM_HandleTypeDef *htim)
 {
-  if (htim->Instance != TIM1) {
+  if (htim->Instance == TIM1) {
+    /* PE9 stays a released open-drain GPIO until motor_hw starts the
+     * pulse train. Configuring the AF here would let the timer's idle
+     * level (reset = low) sink the opto during bring-up. */
+    __HAL_RCC_TIM1_CLK_ENABLE();
     return;
   }
-  /* PE9 stays a released open-drain GPIO until motor_hw starts the
-   * pulse train. Configuring the AF here would let the timer's idle
-   * level (reset = low) sink the opto during bring-up. */
-  __HAL_RCC_TIM1_CLK_ENABLE();
+  if (htim->Instance == TIM14) {
+    /* PF9 stays a released open-drain GPIO until Reel 2 starts. */
+    __HAL_RCC_TIM14_CLK_ENABLE();
+  }
 }
 
 void HAL_TIM_Encoder_MspInit(TIM_HandleTypeDef *htim)
