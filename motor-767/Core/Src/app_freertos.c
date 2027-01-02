@@ -13,6 +13,7 @@
 #include "task.h"
 #include "console.h"
 #include "encoder_quad.h"
+#include "lamp_hw.h"
 #include "main.h"
 #include "motor_hw.h"
 #include "panel_link.h"
@@ -35,11 +36,31 @@ static void motor_publish_log(void)
   taskEXIT_CRITICAL();
 }
 
+static uint8_t motors_busy(void)
+{
+  if (motor.reel1_pulses || motor.reel2_pulses || motor.step_hz > 0u ||
+      motor.step_active || motor.transport != LINK_TRANSPORT_STOP ||
+      motor.tension_req || can_bench_motion_busy()) {
+    return 1u;
+  }
+  return 0u;
+}
+
+static uint8_t lamp_alarm(void)
+{
+  if (motor.lat1 || motor.lat2 || motor_hw_button_down()) {
+    return 1u;
+  }
+  return 0u;
+}
+
 void app_freertos_init(void)
 {
   panel_motor_init(&motor);
-  /* Boots stopped: TIM1 is not started, PE9 and PF13 are Hi-Z. */
+  /* Boots stopped: TIM13 is not started, PF8 and PF13 are Hi-Z. */
   motor_hw_init();
+  lamp_hw_init();
+  lamp_hw_bind_busy(motors_busy, lamp_alarm);
   encoder_quad_init();
   console_init();
   console_bind_motor(&motor);
@@ -87,6 +108,7 @@ void StartMotionTask(void *argument)
       panel_motor_tick_alarms(&motor, motor_hw_button_down(),
                               motor_hw_alarm1_high(), motor_hw_alarm2_high());
       motor_hw_apply(&motor);
+      lamp_hw_poll();
       panel_motor_hw_sync(&motor, motor_hw_pulse_pos(), motor_hw_step_pulses(),
                           motor_hw_step_done());
       encoder_quad_poll();

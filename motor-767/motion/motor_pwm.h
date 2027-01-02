@@ -1,4 +1,4 @@
-/* Step-pulse timing for a 16-bit timer (TIM1 on the F767).
+/* Step-pulse timing for a 16-bit timer (TIM13 / TIM14 on the F767).
  *
  * Pure arithmetic: the HAL layer programs PSC, ARR and CCR from this
  * and does not invent its own divider. Duty is as close to 50% as the
@@ -11,7 +11,8 @@
 #include <stdint.h>
 
 #define MOTOR_MIN_PULSE_US  10u
-#define MOTOR_TIMCLK_HZ     216000000u  /* APB2 timer clock at 216 MHz SYSCLK */
+#define MOTOR_TIMCLK_HZ     108000000u  /* APB1 timer clock at 216 MHz SYSCLK */
+#define MOTOR_TIM1CLK_HZ    216000000u  /* former Reel 1 TIM1 APB2 clock */
 
 typedef struct {
   uint16_t psc;            /* TIMx_PSC, divides timclk by psc + 1 */

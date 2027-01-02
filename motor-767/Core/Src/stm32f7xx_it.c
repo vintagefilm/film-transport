@@ -8,10 +8,12 @@
 /* USER CODE END Header */
 
 #include "main.h"
+#include "lamp_hw.h"
 #include "motor_hw.h"
 #include "stm32f7xx_it.h"
 
 extern TIM_HandleTypeDef htim1;
+extern TIM_HandleTypeDef htim13;
 extern TIM_HandleTypeDef htim14;
 extern TIM_HandleTypeDef htim6;
 extern UART_HandleTypeDef huart3;
@@ -19,6 +21,7 @@ extern UART_HandleTypeDef huart4;
 
 void NMI_Handler(void)
 {
+  lamp_hw_cut();
   motor_hw_emergency_stop();
   while (1) {
   }
@@ -26,6 +29,7 @@ void NMI_Handler(void)
 
 void HardFault_Handler(void)
 {
+  lamp_hw_cut();
   motor_hw_emergency_stop();
   while (1) {
   }
@@ -33,6 +37,7 @@ void HardFault_Handler(void)
 
 void MemManage_Handler(void)
 {
+  lamp_hw_cut();
   motor_hw_emergency_stop();
   while (1) {
   }
@@ -40,6 +45,7 @@ void MemManage_Handler(void)
 
 void BusFault_Handler(void)
 {
+  lamp_hw_cut();
   motor_hw_emergency_stop();
   while (1) {
   }
@@ -47,6 +53,7 @@ void BusFault_Handler(void)
 
 void UsageFault_Handler(void)
 {
+  lamp_hw_cut();
   motor_hw_emergency_stop();
   while (1) {
   }
@@ -68,6 +75,13 @@ void UART4_IRQHandler(void)
 void TIM1_UP_TIM10_IRQHandler(void)
 {
   HAL_TIM_IRQHandler(&htim1);
+}
+
+void TIM8_UP_TIM13_IRQHandler(void)
+{
+  /* TIM13 shares this vector with TIM8 update.
+   * TIM8 is an encoder and does not enable the update interrupt. */
+  HAL_TIM_IRQHandler(&htim13);
 }
 
 void TIM8_TRG_COM_TIM14_IRQHandler(void)

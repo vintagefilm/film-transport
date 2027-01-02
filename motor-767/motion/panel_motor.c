@@ -658,7 +658,7 @@ static void service_motion(panel_motor_t *m)
   uint32_t target;
 
   /* Hardware already cut the STEP at the pulse budget. Do not ramp
-   * with TIM1 running again. */
+   * with TIM13 running again. */
   if (m->use_hw_pulses && m->hw_step_done) {
     m->hw_step_done = 0u;
     m->step_active = 0u;

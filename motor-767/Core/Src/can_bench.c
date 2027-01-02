@@ -19,6 +19,8 @@ static uint32_t tx_count;
 static uint32_t rx_count;
 static can_bench_frame_t last_rx;
 static uint8_t last_rx_valid;
+static uint32_t enabled_mask;
+static uint8_t pulse_busy;
 
 static void can_bench_service(void)
 {
@@ -81,6 +83,8 @@ void can_bench_init(void)
   tx_count = 0u;
   rx_count = 0u;
   last_rx_valid = 0u;
+  enabled_mask = 0u;
+  pulse_busy = 0u;
 
   /* Accept every standard ID into FIFO0 so a reply on Master ID 0
    * or on the motor ID is captured. Mask 0x0000. */
@@ -222,4 +226,29 @@ int can_bench_wait_rx(can_bench_frame_t *frame, uint32_t timeout_ms)
     }
   }
   return 0;
+}
+
+void can_bench_note_enabled(uint32_t id, uint8_t on)
+{
+  uint32_t bit;
+
+  if (id == 0u || id > 16u) {
+    return;
+  }
+  bit = 1u << (id - 1u);
+  if (on) {
+    enabled_mask |= bit;
+  } else {
+    enabled_mask &= ~bit;
+  }
+}
+
+void can_bench_note_pulse(uint8_t on)
+{
+  pulse_busy = on ? 1u : 0u;
+}
+
+uint8_t can_bench_motion_busy(void)
+{
+  return (enabled_mask != 0u || pulse_busy) ? 1u : 0u;
 }

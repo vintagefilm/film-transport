@@ -62,6 +62,8 @@ HELP_TEXT = (
     "  can raw <id> <b0> <b1> <b2> <b3> <b4> <b5> <b6> <b7>\r\n"
     "                       send one 8-byte frame; bytes are hex.\r\n"
     "                       can raw is not torque-capped; can pulse is\r\n"
+    "  lamp test 1|2|3|4    one COB lamp, 20 us at 500 Hz for 2 s\r\n"
+    "  lamp stop            cut the lamp test now\r\n"
     "While streaming, any key stops the live print.\r\n"
     "ENC1 (gate) is the Gate Counter Encoder. ENC2 (dancer1) and\r\n"
     "ENC3 (dancer2) are the dancer encoders. One shaft turn is\r\n"
@@ -74,7 +76,7 @@ HELP_TEXT = (
     "MIT torque: t_ff=(int)((nm+10)*4096/20). 0 N.m is 0x800.\r\n"
 )
 
-BOOT_BANNER = "console: help | enc | wind | alm | enc stream | enc stop | enc zero | can\r\n"
+BOOT_BANNER = "console: help | enc | wind | alm | enc stream | enc stop | enc zero | can | lamp\r\n"
 
 _ENCODER_LABELS = ("ENC1 (gate)", "ENC2 (dancer1)", "ENC3 (dancer2)")
 
@@ -153,6 +155,9 @@ class MockNucleoBackend(NucleoBackend):
         self._pulses_into_frame = 0
         self._latest: ScannerStatus | None = None
         self._banner_pending = False
+        self._lamp_channel = 0
+        self._lamp_started = 0.0
+        self._lamp_pulses = 0
 
     def connect(self, port: str = "MOCK", baud: int = 115200) -> None:
         del baud
@@ -161,6 +166,7 @@ class MockNucleoBackend(NucleoBackend):
         self._clock_ready = False
         self._banner_pending = True
         self._streaming = False
+        self._lamp_channel = 0
         self._latest = self._make_status()
 
     def disconnect(self) -> None:
@@ -168,6 +174,7 @@ class MockNucleoBackend(NucleoBackend):
         self._streaming = False
         self._hz = 0
         self._transport = "STOP"
+        self._lamp_channel = 0
 
     def send_command(self, command: str) -> list[ConsoleLine]:
         if not self._connected:
@@ -333,6 +340,9 @@ class MockNucleoBackend(NucleoBackend):
             lines.append(ConsoleLine("rx", BOOT_BANNER.strip()))
         self._advance(now)
         self._settle_tension(now)
+        done = self._finish_lamp_if_due(now)
+        if done:
+            lines.append(ConsoleLine("rx", done))
         if self._streaming:
             if now - self._last_stream >= _STREAM_PERIOD_S:
                 self._last_stream = now
@@ -573,6 +583,8 @@ class MockNucleoBackend(NucleoBackend):
             return self._exec_wind(rest)
         if cmd == "alm":
             return self._exec_alm(rest)
+        if cmd == "lamp":
+            return self._exec_lamp(rest)
         if cmd != "enc":
             return ["unknown command. type help\r\n"]
         if not rest:
@@ -609,6 +621,44 @@ class MockNucleoBackend(NucleoBackend):
             self._zero(index)
             return ["enc zeroed\r\n", *self._encoder_dump(index)]
         return ["usage: enc | enc 1|2|3 | enc stream | enc stop | enc zero\r\n"]
+
+    def _motors_busy(self) -> bool:
+        return self._hz > 0 or self._transport not in ("STOP", "PAUSE")
+
+    def _finish_lamp_if_due(self, now: float) -> str | None:
+        if self._lamp_channel == 0:
+            return None
+        if self._alarm:
+            pulses = min(1000, int((now - self._lamp_started) * 500))
+            self._lamp_channel = 0
+            return f"lamp off: alarm pulses={pulses}"
+        if self._motors_busy():
+            pulses = min(1000, int((now - self._lamp_started) * 500))
+            self._lamp_channel = 0
+            return f"lamp off: motor started pulses={pulses}"
+        if now - self._lamp_started >= 2.0:
+            channel = self._lamp_channel
+            self._lamp_channel = 0
+            return f"lamp test {channel} done pulses=1000"
+        return None
+
+    def _exec_lamp(self, rest: list[str]) -> list[str]:
+        if rest == ["stop"]:
+            if self._lamp_channel == 0:
+                return ["lamp stop pulses=0\r\n"]
+            pulses = min(1000, int((time.monotonic() - self._lamp_started) * 500))
+            self._lamp_channel = 0
+            return [f"lamp stop pulses={pulses}\r\n"]
+        if len(rest) == 2 and rest[0] == "test" and rest[1] in ("1", "2", "3", "4"):
+            if self._lamp_channel:
+                return ["lamp test rejected: already running\r\n"]
+            if self._motors_busy():
+                return ["lamp test rejected: motor moving or commanded\r\n"]
+            self._lamp_channel = int(rest[1])
+            self._lamp_started = time.monotonic()
+            self._lamp_pulses = 0
+            return ["lamp test started\r\n"]
+        return ["usage: lamp test 1|2|3|4 | lamp stop\r\n"]
 
     def _exec_wind(self, rest: list[str]) -> list[str]:
         if not rest:

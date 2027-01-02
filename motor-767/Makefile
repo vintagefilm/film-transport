@@ -17,6 +17,7 @@ APP_SRCS = Core/Src/main.c \
            Core/Src/app_freertos.c \
            Core/Src/freertos.c \
            Core/Src/motor_hw.c \
+           Core/Src/lamp_hw.c \
            Core/Src/panel_link.c \
            Core/Src/encoder_quad.c \
            Core/Src/console.c \
@@ -33,7 +34,8 @@ APP_SRCS = Core/Src/main.c \
            motion/gate_z.c \
            motion/cubemars_mit.c \
            motion/can_cli_parse.c \
-           motion/alarm_cli.c
+           motion/alarm_cli.c \
+           motion/lamp_test.c
 
 RTOS_SRCS = $(RTOS)/tasks.c \
             $(RTOS)/queue.c \

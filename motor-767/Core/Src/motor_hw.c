@@ -1,16 +1,17 @@
 #include "main.h"
 #include "console.h"
+#include "lamp_hw.h"
 #include "motor_hw.h"
 #include "motor_pwm.h"
 #include "reel_config.h"
 
 #include <stdio.h>
 
-extern TIM_HandleTypeDef htim1;
+extern TIM_HandleTypeDef htim13;
 extern TIM_HandleTypeDef htim14;
 extern UART_HandleTypeDef huart3;
 
-static uint32_t timclk_hz;
+static uint32_t tim13clk_hz;
 static uint32_t tim14clk_hz;
 static uint8_t pwm_on;
 static uint8_t pwm1_on;
@@ -108,7 +109,7 @@ static void pwm_blank_next(void)
 {
   /* Preloaded CCR 0: the period after the last budget pulse has no
    * active phase, so cutting the outputs at that update cannot leave a runt. */
-  __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0u);
+  __HAL_TIM_SET_COMPARE(&htim13, TIM_CHANNEL_1, 0u);
   __HAL_TIM_SET_COMPARE(&htim14, TIM_CHANNEL_1, 0u);
   hw_blank = 1u;
 }
@@ -118,9 +119,8 @@ static void pwm_stop_reel1(void)
   if (!pwm1_on && !hw_cut) {
     return;
   }
-  __HAL_TIM_DISABLE_IT(&htim1, TIM_IT_UPDATE);
-  (void)HAL_TIM_PWM_Stop(&htim1, TIM_CHANNEL_1);
-  __HAL_TIM_MOE_DISABLE_UNCONDITIONALLY(&htim1);
+  __HAL_TIM_DISABLE_IT(&htim13, TIM_IT_UPDATE);
+  (void)HAL_TIM_PWM_Stop(&htim13, TIM_CHANNEL_1);
   pwm1_on = 0u;
   pul_released_pin(PUL_GPIO_Port, PUL_Pin);
   /* Reel 2 may still be running. Hand the pulse count to TIM14. */
@@ -197,18 +197,18 @@ static void pwm_start_reel1(const motor_pwm_timing_t *t1)
   if (pwm1_on) {
     return;
   }
-  pwm_config_channel(&htim1, t1->ccr);
-  pwm_program_one(&htim1, t1, &prog_psc, &prog_arr, &prog_ccr, 1u);
-  pul_pwm_pin(PUL_GPIO_Port, PUL_Pin, GPIO_AF1_TIM1);
-  if (HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1) != HAL_OK) {
+  pwm_config_channel(&htim13, t1->ccr);
+  pwm_program_one(&htim13, t1, &prog_psc, &prog_arr, &prog_ccr, 1u);
+  pul_pwm_pin(PUL_GPIO_Port, PUL_Pin, GPIO_AF9_TIM13);
+  if (HAL_TIM_PWM_Start(&htim13, TIM_CHANNEL_1) != HAL_OK) {
     Error_Handler();
   }
-  __HAL_TIM_CLEAR_FLAG(&htim1, TIM_FLAG_UPDATE);
-  HAL_NVIC_SetPriority(TIM1_UP_TIM10_IRQn, 6, 0);
-  HAL_NVIC_EnableIRQ(TIM1_UP_TIM10_IRQn);
-  __HAL_TIM_ENABLE_IT(&htim1, TIM_IT_UPDATE);
+  __HAL_TIM_CLEAR_FLAG(&htim13, TIM_FLAG_UPDATE);
+  HAL_NVIC_SetPriority(TIM8_UP_TIM13_IRQn, 6, 0);
+  HAL_NVIC_EnableIRQ(TIM8_UP_TIM13_IRQn);
+  __HAL_TIM_ENABLE_IT(&htim13, TIM_IT_UPDATE);
   pwm1_on = 1u;
-  /* TIM1 owns the pulse count while it runs. */
+  /* TIM13 owns the pulse count while it runs. */
   __HAL_TIM_DISABLE_IT(&htim14, TIM_IT_UPDATE);
 }
 
@@ -238,7 +238,8 @@ void motor_hw_init(void)
   char line[96];
   int n;
 
-  timclk_hz = timer_clock_hz(1);
+  /* TIM13 and TIM14 are both APB1 timers at 108 MHz. */
+  tim13clk_hz = timer_clock_hz(0);
   tim14clk_hz = timer_clock_hz(0);
   pwm_on = 0u;
   pwm1_on = 0u;
@@ -253,7 +254,7 @@ void motor_hw_init(void)
 
   n = snprintf(line, sizeof line,
                "\r\nmotor-767 panel link  TIMCLK %lu Hz  UART4 115200  %u ppr\r\n",
-               (unsigned long)timclk_hz,
+               (unsigned long)tim13clk_hz,
                (unsigned)MOTOR_PULSES_PER_REV);
   if (n > 0) {
     (void)HAL_UART_Transmit(&huart3, (uint8_t *)line, (uint16_t)n, 50);
@@ -297,7 +298,7 @@ uint8_t motor_hw_step_done(void)
 
 void motor_hw_tim_period_elapsed(TIM_HandleTypeDef *htim)
 {
-  uint8_t from_reel1 = (htim->Instance == TIM1 && pwm1_on) ? 1u : 0u;
+  uint8_t from_reel1 = (htim->Instance == TIM13 && pwm1_on) ? 1u : 0u;
   uint8_t from_reel2 = (htim->Instance == TIM14 && pwm2_on && !pwm1_on) ? 1u : 0u;
 
   if (!from_reel1 && !from_reel2) {
@@ -314,7 +315,7 @@ void motor_hw_tim_period_elapsed(TIM_HandleTypeDef *htim)
   }
   if (hw_budget != 0u && hw_pulses >= hw_budget) {
     if (pwm1_on) {
-      __HAL_TIM_MOE_DISABLE_UNCONDITIONALLY(&htim1);
+      (void)HAL_TIM_PWM_Stop(&htim13, TIM_CHANNEL_1);
     }
     if (pwm2_on) {
       (void)HAL_TIM_PWM_Stop(&htim14, TIM_CHANNEL_1);
@@ -326,9 +327,9 @@ void motor_hw_tim_period_elapsed(TIM_HandleTypeDef *htim)
 
 void motor_hw_emergency_stop(void)
 {
-  if (htim1.Instance == TIM1) {
-    __HAL_TIM_MOE_DISABLE_UNCONDITIONALLY(&htim1);
-    __HAL_TIM_DISABLE(&htim1);
+  lamp_hw_cut();
+  if (htim13.Instance == TIM13) {
+    __HAL_TIM_DISABLE(&htim13);
   }
   if (htim14.Instance == TIM14) {
     __HAL_TIM_DISABLE(&htim14);
@@ -374,6 +375,11 @@ void motor_hw_apply(const panel_motor_t *motor)
   uint8_t want1 = motor->reel1_pulses;
   uint8_t want2 = motor->reel2_pulses;
   uint32_t hz = motor->step_hz;
+
+  if (lamp_hw_active()) {
+    want1 = 0u;
+    want2 = 0u;
+  }
 
   if (hw_cut) {
     pwm_stop();
@@ -422,7 +428,7 @@ void motor_hw_apply(const panel_motor_t *motor)
   } else {
     motor_pwm_timing_t timing1;
     motor_pwm_timing_t timing2;
-    if (motor_pwm_1mhz_timing(timclk_hz, hz, &timing1) != 0 ||
+    if (motor_pwm_1mhz_timing(tim13clk_hz, hz, &timing1) != 0 ||
         motor_pwm_1mhz_timing(tim14clk_hz, hz, &timing2) != 0) {
       pwm_stop();
     } else {
@@ -439,7 +445,7 @@ void motor_hw_apply(const panel_motor_t *motor)
       } else if (want1 && pwm1_on &&
                  (timing1.psc != prog_psc || timing1.arr != prog_arr ||
                   (hw_blank ? (prog_ccr != 0u) : (timing1.ccr != prog_ccr)))) {
-        pwm_program_one(&htim1, &timing1, &prog_psc, &prog_arr, &prog_ccr, 0u);
+        pwm_program_one(&htim13, &timing1, &prog_psc, &prog_arr, &prog_ccr, 0u);
       }
       if (want2 && !pwm2_on) {
         pwm_start_reel2(&timing2);

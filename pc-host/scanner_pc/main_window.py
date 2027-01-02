@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QSplitter,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -29,6 +30,7 @@ from scanner_pc.transport.status_line import ScannerStatus
 from scanner_pc.transport.worker import NucleoWorker
 from scanner_pc.widgets.camera_panel import CameraPanel
 from scanner_pc.widgets.encoder_panel import EncoderPanel
+from scanner_pc.widgets.lamp_test_panel import LampTestPanel
 from scanner_pc.widgets.nucleo_panel import NucleoPanel
 from scanner_pc.transport.panel import PanelSnapshot
 from scanner_pc.widgets.panel_deck import PanelDeck
@@ -51,6 +53,7 @@ class MainWindow(QMainWindow):
         self._viewport = LiveViewport()
         self._transport = PanelDeck()
         self._encoders = EncoderPanel()
+        self._lamp_test = LampTestPanel()
         self.setMinimumSize(1320, 860)
         self._header = _header()
 
@@ -84,7 +87,13 @@ class MainWindow(QMainWindow):
         deck_row.addWidget(self._transport, 0, Qt.AlignLeft | Qt.AlignTop)
         deck_row.addWidget(self._encoders, 0, Qt.AlignLeft | Qt.AlignTop)
         deck_row.addStretch(1)
-        layout.addLayout(deck_row)
+        bench = QWidget()
+        bench.setLayout(deck_row)
+        tabs = QTabWidget()
+        tabs.setObjectName("BenchTabs")
+        tabs.addTab(bench, "Transport")
+        tabs.addTab(self._lamp_test, "Lamp Test")
+        layout.addWidget(tabs)
         self.setCentralWidget(body)
 
         self._camera = CameraWorker(self)
@@ -119,6 +128,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         self._closing = True
         self._save_config()
+        self._nucleo.send_command("lamp stop")
         self._camera.blockSignals(True)
         self._nucleo.blockSignals(True)
         self._camera.shutdown()
@@ -137,6 +147,7 @@ class MainWindow(QMainWindow):
         self._nucleo.status_received.connect(self._on_status)
         self._nucleo.panel_changed.connect(self._transport.set_snapshot)
         self._nucleo.connected_changed.connect(self._on_nucleo_connected)
+        self._nucleo.connected_changed.connect(self._lamp_test.set_connected)
         self._nucleo.notice.connect(self._on_nucleo_notice)
         self._nucleo.failed.connect(self._on_nucleo_failed)
         self._nucleo.encoder_received.connect(self._encoders.set_reading)
@@ -157,6 +168,7 @@ class MainWindow(QMainWindow):
         self._nucleo_panel.connect_requested.connect(self._connect_nucleo)
         self._nucleo_panel.disconnect_requested.connect(self._nucleo.close_backend)
         self._nucleo_panel.command_requested.connect(self._nucleo.send_command)
+        self._lamp_test.command_requested.connect(self._nucleo.send_command)
         self._nucleo_panel.backend_changed.connect(self._on_nucleo_backend)
         self._encoders.refresh_requested.connect(self._refresh_ports)
         self._encoders.connect_requested.connect(self._connect_encoders)
