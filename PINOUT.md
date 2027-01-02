@@ -68,7 +68,7 @@ FITTED:
 
 The star now has 5 V `-V`, 24 V `-V`, and the `CN7-8` Nucleo GND.
 
-The 40 V PSU `-V` is not tied to the star for now. The lamp driver's signal grounds will tie it later. Do not add a second tie.
+The 40 V PSU `-V` is not tied to the star for now. SBL-WIR-013 v1.0 plans `CN10-17` GND as lamp-driver-revB1 J3 signal GND, the single tie between the 40 V lamp plane and logic GND. That tie is PLANNED, not fitted. Do not add a second tie.
 
 Motor power returns go straight to their own PSU:
 - Reel drive Power 2 GND → 40 V `-V`
@@ -118,7 +118,8 @@ Grounds in use:
 | Star GND WAGO | JC-25-5 5 V `-V` (`W005`), 24 V PSU `-V`, Gate Counter Encoder `0V` (`W034`), and NUCLEO-F767ZI `CN7-8`. 5 V and `CN7-8` fitted Jan 1, 2027, 2:37-2:42 PM PT. 24 V `-V` fitted at 2:48 PM PT as the CAN1 common reference. Chart `W009` still names the abandoned `J12-2` route. | FITTED |
 | `CN7-8` | GND. Star GND WAGO lands here. Replaces the old `J12-2` route on the abandoned carrier. Former Gate Counter Encoder bench-test ground. | FITTED |
 | 24 V PSU `-V` | FITTED to Star GND WAGO at 2:48 PM PT, Jan 1, 2027. CAN1 common reference (GL60 II to `SN65HVD230`). Tension motor XT30 pin 2 returns to this `-V`. | FITTED |
-| 40 V PSU `-V` | Not tied to the star for now. Reel drive Power 2 GND returns here. The lamp driver's signal grounds will tie the 40 V `-V` later. Do not add a second tie. | Not tied |
+| 40 V PSU `-V` | Not tied to the star for now. Reel drive Power 2 GND returns here. SBL-WIR-013 v1.0 plans the single lamp-plane tie on `CN10-17`. Do not add a second tie. | Not tied |
+| `CN10-17` | GND. SBL-WIR-013 v1.0: lamp-driver-revB1 J3 signal GND, the single tie between the 40 V lamp plane and logic GND. UM1974 Table 19: `CN10-17` is GND. | PLANNED |
 | `CN9-12` | Reel 2 Motor `ALM-` plug pin 6 | LIVE |
 | `CN8-11` | 3-wire `UART4` panel-link ground (`W090`). `CN8-13` is also GND on UM1974 Table 19; the wire in use is pin 11 | LIVE |
 | `CN10-5` | Reel 1 Motor `ALM-`, drive plug pin 6. Lands on this Nucleo GND pin directly. Outboard Zio `J1`–`J4` are not populated. Not the star-ground landing. | LIVE |
@@ -152,7 +153,7 @@ Zio pin checked against UM1974 Rev 11 Table 19 and `motor-767/` (`motor-767.ioc`
 | `CN8-11` | GND | Ground | Panel `CN8-11` | Third wire of the panel link. | Live |
 | `CN9-25` | `PD0` (`FT`) | `CAN1_RX` AF9 | `SN65HVD230` RX → Take-Up Tension Motor (`CubeMars GL60 II KV28`) | 1 Mbit/s CAN1. Firmware `motor-767` starts CAN1 at boot and never transmits until a `can` CLI command. | Live |
 | `CN9-27` | `PD1` (`FT`) | `CAN1_TX` AF9 | `SN65HVD230` TX → Take-Up Tension Motor (`CubeMars GL60 II KV28`) | Same CAN1 bus. Do not move `USART3` `PD8`/`PD9` or the encoder pins. | Live |
-| `CN8-7` | `+3V3` | 3.3 V | `SN65HVD230` VCC | Transceiver is 3.3 V. Do not power it from `CN8-9` `+5V`. | Live |
+| `CN8-7` | `+3V3` | 3.3 V | `SN65HVD230` VCC | Transceiver is 3.3 V. Do not power it from `CN8-9` `+5V`. UM1974 Table 19: `CN8-7` is `+3.3 V`. SBL-WIR-013 v1.0 routes this pin to DIN-2 Pos 8 (Winford `TTA3515V1`), shared by `SN65HVD230` CAN1 VCC and a 4.7 kΩ pull-up for `CAM_EXPO` (`PB11` from Blackfly S pin 4, opto output). | Live |
 | `CN9-23` | GND | Ground | `SN65HVD230` GND | CAN transceiver ground. | Live |
 
 `USART3` (`PD8` TX, `PD9` RX, AF7, 115200 8N1) is the ST-LINK virtual COM port on `COM3`. It is not the panel link.
@@ -179,7 +180,7 @@ Encoder `A-` / `B-` / `Z-` leads stay individually heat-shrunk. They are not lan
 
 ### Planned lamp-driver-revB1 and camera reservations
 
-These pins are reserved for the later lamp-driver-revB1 4-channel strobe and camera trigger. This firmware branch does not configure them. TIM1 stays de-initialised. TIM2 stays unused. `CN10-4` / `PE9` is the former Reel 1 `PUL-` landing and is reserved here for `LAMP1`. The other pins below were unused. None of these MCU pins is an Ethernet RMII pin while `JP6` is ON (UM1974 Table 11: `PA1`, `PA2`, `PC1`, `PA7`, `PC4`, `PC5`, `PG11`, `PG13`, `PB13`).
+These pins are reserved for the later lamp-driver-revB1 4-channel strobe and camera trigger. SBL-WIR-013 v1.0 (2027-01-01, Trigger Chain: Keyence, Optocoupler, Lamp Driver, Camera on DIN Rail + Reel 1 PUL- Move) is the wiring reference for these pins and supersedes SBL-WIR-009, SBL-WIR-010, and SBL-WIR-011. This firmware branch does not configure them. TIM1 stays de-initialised. TIM2 and TIM9 stay unused. `CN10-4` / `PE9` is the former Reel 1 `PUL-` landing and is reserved here for `LAMP1`. The other pins below were unused. None of these MCU pins is an Ethernet RMII pin while `JP6` is ON (UM1974 Table 11: `PA1`, `PA2`, `PC1`, `PA7`, `PC4`, `PC5`, `PG11`, `PG13`, `PB13`).
 
 Zio numbers are UM1974 Rev 11 Table 19. `FT` is DS11532 Rev 9 Table 11. Alternate functions are DS11532 Rev 9 Table 13.
 
@@ -189,10 +190,12 @@ Zio numbers are UM1974 Rev 11 Table 19. `FT` is DS11532 Rev 9 Table 11. Alternat
 | `CN10-6` | `PE11` (`FT`) | `TIM1_CH2` AF1 | lamp-driver-revB1 `LAMP2` | UM1974 Table 19: `CN10-6` is D5 / `PE11` / `TIM1_CH2`. DS11532 Table 11: `PE11` is `FT`. DS11532 Table 13: `PE11` AF1 is `TIM1_CH2`. Not yet wired. | PLANNED |
 | `CN10-10` | `PE13` (`FT`) | `TIM1_CH3` AF1 | lamp-driver-revB1 `LAMP3` | UM1974 Table 19: `CN10-10` is D3 / `PE13` / `TIM1_CH3`. DS11532 Table 11: `PE13` is `FT`. DS11532 Table 13: `PE13` AF1 is `TIM1_CH3`. Not yet wired. | PLANNED |
 | `CN10-28` | `PE14` (`FT`) | `TIM1_CH4` AF1 | lamp-driver-revB1 `LAMP4` | UM1974 Table 19: `CN10-28` is D38 / `PE14`. Table 19 lists the Arduino function as I/O; the timer channel comes from DS11532. DS11532 Table 11: `PE14` is `FT`. DS11532 Table 13: `PE14` AF1 is `TIM1_CH4`. Not yet wired. | PLANNED |
-| `CN10-20` | `PE7` (`FT`) | `TIM1_ETR` AF1 | Keyence perf trigger, through the 6N137 DIN-rail opto board | UM1974 Table 19: `CN10-20` is D41 / `PE7` / `TIM1_ETR`. DS11532 Table 11: `PE7` is `FT`. DS11532 Table 13: `PE7` AF1 is `TIM1_ETR`. Not yet wired. | PLANNED |
+| `CN10-20` | `PE7` (`FT`) | `TIM1_ETR` AF1 | Keyence perf trigger, through the 6N137 DIN-rail opto board | UM1974 Table 19: `CN10-20` is D41 / `PE7` / `TIM1_ETR`. DS11532 Table 11: `PE7` is `FT`. DS11532 Table 13: `PE7` AF1 is `TIM1_ETR`. Same opto output is split on DIN-2 Pos 4/5 to `CN9-18` / `PE5`. Not yet wired. | PLANNED |
+| `CN9-18` | `PE5` (`FT`) | `TIM9_CH1` AF3 | `PERF_TRIG` mirror / timestamp input | Same opto output as `PE7`, split on DIN-2 Pos 4/5. UM1974 Rev 11 Table 19: `CN9-18` is D58 / `PE5`. DS11532 Table 11: `PE5` is `FT`. DS11532 Table 13: `PE5` AF3 is `TIM9_CH1`. `PE5` and TIM9 are unused in `motor-767/` and were unused in this file. No live or reserved pin collision. TIM9 shares `TIM1_BRK_TIM9_IRQn` with TIM1 break; that is a later firmware constraint, not a pin collision. Not yet wired. | PLANNED |
 | `CN10-30` | `PE15` (`FT`) | `TIM1_BKIN` AF1 | lamp-driver-revB1 break input | UM1974 Table 19: `CN10-30` is D37 / `PE15` / `TIM1_BKIN1`. DS11532 Table 11: `PE15` is `FT`. DS11532 Table 13: `PE15` AF1 is `TIM1_BKIN`. Not yet wired. | PLANNED |
 | `CN10-32` | `PB10` (`FT`) | `TIM2_CH3` AF1 | `CAM_TRIG` | UM1974 Table 19: `CN10-32` is D36 / `PB10` / `TIM2_CH3`. DS11532 Table 11: `PB10` is `FT`. DS11532 Table 13: `PB10` AF1 is `TIM2_CH3`. `PB10` also has `ETH_MII_RX_ER` on AF11; Nucleo Ethernet is RMII and does not use that function. TIM2 is planned to slave to `TIM1_TRGO` (`ITR0`). Not yet wired. | PLANNED |
-| `CN10-34` | `PB11` (`FT`) | `TIM2_CH4` AF1 | `CAM_EXPO` | UM1974 Table 19: `CN10-34` is D35 / `PB11` / `TIM2_CH4`. DS11532 Table 11: `PB11` is `FT`. DS11532 Table 13: `PB11` AF1 is `TIM2_CH4`. DS11532 also lists `ETH_RMII_TX_EN` on `PB11` AF11. UM1974 Table 11 assigns Nucleo RMII TX Enable to `PG11`, not `PB11`, so `JP6` ON does not take `CN10-34`. Not yet wired. | PLANNED |
+| `CN10-34` | `PB11` (`FT`) | `TIM2_CH4` AF1 | `CAM_EXPO` | UM1974 Table 19: `CN10-34` is D35 / `PB11` / `TIM2_CH4`. DS11532 Table 11: `PB11` is `FT`. DS11532 Table 13: `PB11` AF1 is `TIM2_CH4`. DS11532 also lists `ETH_RMII_TX_EN` on `PB11` AF11. UM1974 Table 11 assigns Nucleo RMII TX Enable to `PG11`, not `PB11`, so `JP6` ON does not take `CN10-34`. SBL-WIR-013 v1.0: Blackfly S pin 4 through the opto, with the 4.7 kΩ pull-up fed from `CN8-7` on DIN-2 Pos 8. Not yet wired. | PLANNED |
+| `CN10-17` | GND | Ground | lamp-driver-revB1 J3 signal GND | UM1974 Table 19: `CN10-17` is GND. SBL-WIR-013 v1.0: the single tie between the 40 V lamp plane and logic GND. Not fitted. | PLANNED |
 
 ### Firmware-owned on-board pins (no bench wire)
 
@@ -324,7 +327,8 @@ Until that PR, treat every `TBD (verify)` cell as unassigned at the connector ev
 - Jan 1 2027 bench status: ALM wiring matches the iSV57T sinking manual; jumper test and cable continuity done; both alarm inputs still read about 2.8-3 V with the drives powered and no drive fault LED, so the alarm is not yet verified working.
 - Joanne meter, Jan 1, 2027, 2:30 PM PT: no continuity and no voltage difference between the JC-25-5 0 V (`-V`) and Nucleo GND. That open ground is superseded by the fitted star ground below.
 - Joanne bench confirmation, Jan 1, 2027, 2:37-2:42 PM PT: single-point star ground fitted and the machine works normally. FITTED: JC-25-5 5 V `-V` to Star GND WAGO; Star GND WAGO to NUCLEO-F767ZI `CN7-8` GND, replacing the old `J12-2` route on the abandoned carrier. Joanne confirmed at 2:48 PM PT that 24 V PSU `-V` is wired to Star GND WAGO. That tie is FITTED as the CAN1 common reference (GL60 II to `SN65HVD230`). The star has 5 V `-V`, 24 V `-V`, and `CN7-8`. The 40 V PSU `-V` is still untied. Reel drive Power 2 GND returns to the 40 V `-V`. Tension motor XT30 pin 2 returns to the 24 V `-V`. Open check: alarm verification. Closed: both reels' `PUL+` and `DIR+` are fed from the External +5V WAGO (`W004`); `PF8` / `PF13` / `PF9` / `PE3` are open-drain with `GPIO_NOPULL` in `motor-767.ioc`, `MX_GPIO_Init`, and the TIM init path.
-- SBL-WIR-012 v2.0: 5 V PSU `JCPOWER JC-25-5`, External +5V WAGO, Star GND WAGO. Chart `W009` still names F767 Motherboard `J12-2`; the fitted Nucleo landing is `CN7-8`.
+- SBL-WIR-012 v2.0: 5 V PSU `JCPOWER JC-25-5`, External +5V WAGO, Star GND WAGO. Chart `W009` still names F767 Motherboard `J12-2`; the fitted Nucleo landing is `CN7-8`. SBL-WIR-012 v2.1 still shows the old Reel 1 `PUL-` landing on `CN10-4` until its v3.0.
+- SBL-WIR-013 v1.0 (2027-01-01): Trigger Chain: Keyence, Optocoupler, Lamp Driver, Camera on DIN Rail + Reel 1 PUL- Move. Wiring reference for the lamp, camera, and Keyence pins. Supersedes SBL-WIR-009, SBL-WIR-010, and SBL-WIR-011. Page 8 documents the Reel 1 `PUL-` move (`W020` white, `CN10-4` → `CN9-24`). This sheet is not stored in this repo.
 - Cookbook sheets `SBL-PIN-001` / `make_pin1.py` and `make_wir1.py` are superseded for ALM wiring. They still show the reversed Reel 1 alarm and `PUL+`/`DIR+` from `CN8-9`. Use this file.
 
 ---
@@ -343,3 +347,4 @@ Until that PR, treat every `TBD (verify)` cell as unassigned at the connector ev
 - 2027-01-01: Cancel the External +5V WAGO to `J12-1` plan because that carrier route is abandoned. Close the `PE9` / `PF13` / `PF9` / `PE3` pull-up check: those pins are open-drain with `GPIO_NOPULL` in `motor-767.ioc`, `MX_GPIO_Init`, and the TIM init path.
 - 2027-01-01: Joanne confirmed at 3:09 PM PT that Reel 2 `PUL+` and `DIR+` are red wires to the External +5V WAGO (`W027`/`W028`), same as Reel 1, and that Reel 2 steps correctly. Close the `PUL+`/`DIR+` 5 V source check. Only alarm verification stays open.
 - 2027-01-01: Move Reel 1 Motor `PUL-` from `CN10-4` / `PE9` / `TIM1_CH1` to `CN9-24` / `PF8` / `TIM13_CH1` AF9 so TIM1 is free for lamp-driver-revB1. Firmware on this branch expects the wire on `CN9-24`. Status PLANNED until Joanne moves the wire in the same session as the flash. `CN10-4` / `PE9` is reserved `LAMP1` `TIM1_CH1` and is not yet wired. Also reserve `CN10-6` `PE11` `LAMP2`, `CN10-10` `PE13` `LAMP3`, `CN10-28` `PE14` `LAMP4`, `CN10-20` `PE7` Keyence perf trigger, `CN10-30` `PE15` `TIM1_BKIN`, `CN10-32` `PB10` `CAM_TRIG`, and `CN10-34` `PB11` `CAM_EXPO`.
+- 2027-01-02: Match SBL-WIR-013 v1.0. Reserve `CN9-18` / `PE5` `TIM9_CH1` AF3 as the `PERF_TRIG` mirror / timestamp input, split from the same opto output as `PE7` on DIN-2 Pos 4/5. Record `CN8-7` `+3V3` to DIN-2 Pos 8 for `SN65HVD230` CAN1 VCC and the 4.7 kΩ `CAM_EXPO` pull-up. Record `CN10-17` GND as the planned lamp-driver-revB1 J3 signal-ground tie. SBL-WIR-013 v1.0 page 8 documents the Reel 1 `PUL-` move (`W020` white, `CN10-4` → `CN9-24`). SBL-WIR-012 v2.1 still shows the old landing until its v3.0.
