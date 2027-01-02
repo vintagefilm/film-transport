@@ -21,6 +21,7 @@ void BusFault_Handler(void);
 void UsageFault_Handler(void);
 void USART3_IRQHandler(void);
 void UART4_IRQHandler(void);
+void TIM1_UP_TIM10_IRQHandler(void);
 void TIM8_UP_TIM13_IRQHandler(void);
 void TIM8_TRG_COM_TIM14_IRQHandler(void);
 void TIM6_DAC_IRQHandler(void);

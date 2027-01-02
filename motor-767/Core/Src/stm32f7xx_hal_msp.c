@@ -17,6 +17,15 @@ void HAL_MspInit(void)
 
 void HAL_TIM_PWM_MspInit(TIM_HandleTypeDef *htim)
 {
+  if (htim->Instance == TIM1) {
+    /* PE9/PE11/PE13/PE14 stay GPIO push-pull low until lamp_hw starts
+     * the selected channel. Configuring the AF here would let a TIM1
+     * idle glitch reach the EG27324 input. */
+    __HAL_RCC_TIM1_CLK_ENABLE();
+    HAL_NVIC_SetPriority(TIM1_UP_TIM10_IRQn, 6, 0);
+    HAL_NVIC_EnableIRQ(TIM1_UP_TIM10_IRQn);
+    return;
+  }
   if (htim->Instance == TIM13) {
     /* PF8 stays a released open-drain GPIO until motor_hw starts the
      * pulse train. Configuring the AF here would let the timer's idle

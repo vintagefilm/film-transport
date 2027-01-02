@@ -7,6 +7,8 @@
 #include "main.h"
 #include "alarm_cli.h"
 #include "panel_motor.h"
+#include "lamp_hw.h"
+#include "lamp_test.h"
 #include "motor_hw.h"
 #include "panel_link.h"
 
@@ -126,6 +128,8 @@ static void console_help(void)
       "  can raw <id> <b0> <b1> <b2> <b3> <b4> <b5> <b6> <b7>\r\n"
       "                       send one 8-byte frame; bytes are hex.\r\n"
       "                       can raw is not torque-capped; can pulse is\r\n"
+      "  lamp test 1|2|3|4    one COB lamp, 20 us at 500 Hz for 2 s\r\n"
+      "  lamp stop            cut the lamp test now\r\n"
       "While streaming, any key stops the live print.\r\n"
       "ENC1 (gate) is the Gate Counter Encoder. ENC2 (dancer1) and\r\n"
       "ENC3 (dancer2) are the dancer encoders. One shaft turn is\r\n"
@@ -436,6 +440,10 @@ static void console_can_special(uint8_t cmd, char *args, const char *usage)
   uint32_t before;
   int n;
 
+  if (lamp_hw_active() && cmd != CUBEMARS_MIT_EXIT) {
+    console_puts("can rejected: lamp test running\r\n");
+    return;
+  }
   if (!can_parse_optional_id(&args, &id) || next_token(&args) != 0) {
     console_puts(usage);
     return;
@@ -459,6 +467,10 @@ static void console_can_special(uint8_t cmd, char *args, const char *usage)
     if (n > 0) {
       console_write((char *)tx_buf, (uint16_t)n);
     }
+  } else if (cmd == CUBEMARS_MIT_ENTER) {
+    can_bench_note_enabled(id, 1u);
+  } else if (cmd == CUBEMARS_MIT_EXIT) {
+    can_bench_note_enabled(id, 0u);
   }
   console_print_rx_or_none(before);
 }
@@ -508,6 +520,10 @@ static void console_can_pulse(char *args)
   uint32_t start;
   int n;
 
+  if (lamp_hw_active()) {
+    console_puts("can rejected: lamp test running\r\n");
+    return;
+  }
   if (tok1 == 0 || tok2 == 0 || next_token(&args) != 0) {
     console_puts("usage: can pulse [id] <nm> <ms>\r\n");
     return;
@@ -548,6 +564,7 @@ static void console_can_pulse(char *args)
 
   can_bench_drain();
   rx_before = can_bench_rx_count();
+  can_bench_note_pulse(1u);
   if (can_bench_send(id, data) != 0) {
     console_puts("tx torque fail\r\n");
   }
@@ -609,6 +626,7 @@ static void console_can_pulse(char *args)
     console_write((char *)tx_buf, (uint16_t)n);
   }
   console_print_rx_or_none(rx_before);
+  can_bench_note_pulse(0u);
 }
 
 static void console_can_raw(char *args)
@@ -618,6 +636,11 @@ static void console_can_raw(char *args)
   uint8_t i;
   uint32_t before;
   int n;
+
+  if (lamp_hw_active()) {
+    console_puts("can rejected: lamp test running\r\n");
+    return;
+  }
 
   {
     char *tok = next_token(&args);
@@ -706,6 +729,56 @@ static void console_can(char *arg)
   console_puts("usage: can status | scan | enable | disable | zero | pulse | raw\r\n");
 }
 
+static void console_lamp(char *arg)
+{
+  char *verb;
+  char *which;
+  int rc;
+
+  if (arg == 0 || *arg == '\0') {
+    lamp_hw_stop();
+    console_puts("usage: lamp test 1|2|3|4 | lamp stop\r\n");
+    return;
+  }
+
+  split_arg(arg, &verb, &which);
+
+  if (token_eq(verb, "stop")) {
+    if (*which != '\0') {
+      lamp_hw_stop();
+      console_puts("usage: lamp stop\r\n");
+      return;
+    }
+    lamp_hw_stop();
+    if (!lamp_hw_active()) {
+      lamp_hw_print_report();
+    }
+    return;
+  }
+
+  if (!token_eq(verb, "test") || which[0] < '1' || which[0] > '4' ||
+      which[1] != '\0') {
+    lamp_hw_stop();
+    console_puts("usage: lamp test 1|2|3|4 | lamp stop\r\n");
+    return;
+  }
+
+  rc = lamp_hw_start((uint8_t)(which[0] - '0'));
+  if (rc == LAMP_TEST_BUSY) {
+    console_puts("lamp test rejected: already running\r\n");
+    return;
+  }
+  if (rc == LAMP_TEST_MOTORS) {
+    console_puts("lamp test rejected: motor moving or commanded\r\n");
+    return;
+  }
+  if (rc != LAMP_TEST_OK) {
+    console_puts("lamp test rejected\r\n");
+    return;
+  }
+  console_puts("lamp test started\r\n");
+}
+
 static void console_exec(char *cmd)
 {
   char *arg;
@@ -752,7 +825,13 @@ static void console_exec(char *cmd)
     return;
   }
 
+  if (token_eq(cmd, "lamp")) {
+    console_lamp(arg);
+    return;
+  }
+
   if (!token_eq(cmd, "enc")) {
+    lamp_hw_stop();
     console_puts("unknown command. type help\r\n");
     return;
   }
@@ -972,7 +1051,7 @@ void console_init(void)
   stream_sel = 0u;
   stream_drop = 0u;
   console_rx_rearm();
-  console_puts("console: help | enc | wind | alm | enc stream | enc stop | enc zero | can\r\n");
+  console_puts("console: help | enc | wind | alm | enc stream | enc stop | enc zero | can | lamp\r\n");
 }
 
 uint8_t console_streaming(void)
@@ -983,6 +1062,8 @@ uint8_t console_streaming(void)
 void console_poll(void)
 {
   uint32_t now;
+
+  lamp_hw_print_report();
 
   if (huart3.RxState == HAL_UART_STATE_READY) {
     console_rx_rearm();

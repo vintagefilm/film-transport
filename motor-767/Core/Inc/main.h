@@ -20,7 +20,15 @@ void Error_Handler(void);
 
 /* NUCLEO-F767ZI (MB1137). Reel 1 Motor PUL- moved to PF8 TIM13_CH1
  * so TIM1 is free for the lamp-driver-revB1 strobe. PF8, PF13 and
- * PF14 are 5 V tolerant (DS11532 Table 11). PE9 is unconfigured. */
+ * PF14 are 5 V tolerant (DS11532 Table 11). */
+#define LAMP1_Pin         GPIO_PIN_9   /* TIM1_CH1 AF1, CN10-4, LAMP1 */
+#define LAMP1_GPIO_Port   GPIOE
+#define LAMP2_Pin         GPIO_PIN_11  /* TIM1_CH2 AF1, CN10-6, LAMP2 */
+#define LAMP2_GPIO_Port   GPIOE
+#define LAMP3_Pin         GPIO_PIN_13  /* TIM1_CH3 AF1, CN10-10, LAMP3 */
+#define LAMP3_GPIO_Port   GPIOE
+#define LAMP4_Pin         GPIO_PIN_14  /* TIM1_CH4 AF1, CN10-28, LAMP4 */
+#define LAMP4_GPIO_Port   GPIOE
 #define PUL_Pin           GPIO_PIN_8   /* TIM13_CH1 AF9, CN9-24, Reel 1 PUL- */
 #define PUL_GPIO_Port     GPIOF
 #define DIR_Pin           GPIO_PIN_13  /* CN10-2, Zio J1-15, DIR- */

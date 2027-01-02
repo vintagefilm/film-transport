@@ -24,10 +24,12 @@
 #include "can_bench.h"
 #include "console.h"
 #include "encoder_quad.h"
+#include "lamp_hw.h"
 #include "motor_hw.h"
 #include "panel_link.h"
 #include "panel_motor.h"
 
+TIM_HandleTypeDef htim1;
 TIM_HandleTypeDef htim3;
 TIM_HandleTypeDef htim4;
 TIM_HandleTypeDef htim8;
@@ -44,6 +46,7 @@ static void MX_GPIO_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_TIM4_Init(void);
 static void MX_TIM8_Init(void);
+static void MX_TIM1_Init(void);
 static void MX_TIM13_Init(void);
 static void MX_TIM14_Init(void);
 static void MX_USART3_UART_Init(void);
@@ -92,6 +95,10 @@ int main(void)
   SCB_EnableDCache();
 
   HAL_Init();
+  /* Drive the lamp pins low before the rest of GPIO init. Reset leaves
+   * PE9/PE11/PE13/PE14 analog; the driver 10 kOhm pulldown holds the
+   * EG27324 input low until this runs. */
+  lamp_hw_boot_safe();
   SystemClock_Config();
 
   MX_GPIO_Init();
@@ -100,12 +107,14 @@ int main(void)
   MX_TIM3_Init();
   MX_TIM4_Init();
   MX_TIM8_Init();
+  MX_TIM1_Init();
   MX_TIM13_Init();
   MX_TIM14_Init();
   MX_CAN1_Init();
   __HAL_DBGMCU_FREEZE_TIM3();
   __HAL_DBGMCU_FREEZE_TIM4();
   __HAL_DBGMCU_FREEZE_TIM8();
+  __HAL_DBGMCU_FREEZE_TIM1();
   __HAL_DBGMCU_FREEZE_TIM13();
   __HAL_DBGMCU_FREEZE_TIM14();
   __HAL_DBGMCU_FREEZE_IWDG();
@@ -268,13 +277,66 @@ static void MX_TIM8_Init(void)
   }
 }
 
+static void MX_TIM1_Init(void)
+{
+  TIM_OC_InitTypeDef oc = {0};
+  TIM_BreakDeadTimeConfigTypeDef bdtr = {0};
+  TIM_MasterConfigTypeDef master = {0};
+
+  /* TIM1 is on APB2, 216 MHz. PSC 215 gives a 1 MHz tick.
+   * ARR 1999 is 500 Hz. CCR 20 is a 20 us active-high pulse.
+   * Channels stay off until `lamp test`. Break is unused: PE15 is
+   * not configured. Pins stay GPIO low until a test starts. */
+  htim1.Instance = TIM1;
+  htim1.Init.Prescaler = 215;
+  htim1.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim1.Init.Period = 1999;
+  htim1.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim1.Init.RepetitionCounter = 0;
+  htim1.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
+  if (HAL_TIM_PWM_Init(&htim1) != HAL_OK) {
+    Error_Handler();
+  }
+
+  oc.OCMode = TIM_OCMODE_PWM1;
+  oc.Pulse = 0;
+  oc.OCPolarity = TIM_OCPOLARITY_HIGH;
+  oc.OCNPolarity = TIM_OCNPOLARITY_HIGH;
+  oc.OCFastMode = TIM_OCFAST_DISABLE;
+  oc.OCIdleState = TIM_OCIDLESTATE_RESET;
+  oc.OCNIdleState = TIM_OCNIDLESTATE_RESET;
+  if (HAL_TIM_PWM_ConfigChannel(&htim1, &oc, TIM_CHANNEL_1) != HAL_OK ||
+      HAL_TIM_PWM_ConfigChannel(&htim1, &oc, TIM_CHANNEL_2) != HAL_OK ||
+      HAL_TIM_PWM_ConfigChannel(&htim1, &oc, TIM_CHANNEL_3) != HAL_OK ||
+      HAL_TIM_PWM_ConfigChannel(&htim1, &oc, TIM_CHANNEL_4) != HAL_OK) {
+    Error_Handler();
+  }
+
+  master.MasterOutputTrigger = TIM_TRGO_RESET;
+  master.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim1, &master) != HAL_OK) {
+    Error_Handler();
+  }
+
+  bdtr.OffStateRunMode = TIM_OSSR_DISABLE;
+  bdtr.OffStateIDLEMode = TIM_OSSI_DISABLE;
+  bdtr.LockLevel = TIM_LOCKLEVEL_OFF;
+  bdtr.DeadTime = 0;
+  bdtr.BreakState = TIM_BREAK_DISABLE;
+  bdtr.BreakPolarity = TIM_BREAKPOLARITY_HIGH;
+  bdtr.AutomaticOutput = TIM_AUTOMATICOUTPUT_DISABLE;
+  if (HAL_TIMEx_ConfigBreakDeadTime(&htim1, &bdtr) != HAL_OK) {
+    Error_Handler();
+  }
+}
+
 static void MX_TIM13_Init(void)
 {
   TIM_OC_InitTypeDef oc = {0};
 
   /* TIM13 is on APB1, 108 MHz. PF8 TIM13_CH1 AF9 is Reel 1 PUL-.
    * Same PWM shape as TIM14: not started at boot. TIM13 has no
-   * repetition counter, break, or MOE. TIM1 stays de-initialised. */
+   * repetition counter, break, or MOE. */
   htim13.Instance = TIM13;
   htim13.Init.Prescaler = 0;
   htim13.Init.CounterMode = TIM_COUNTERMODE_UP;
@@ -391,6 +453,9 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOE_CLK_ENABLE();
   __HAL_RCC_GPIOF_CLK_ENABLE();
 
+  /* Lamp outputs stay push-pull low. TIM1 AF is applied only for a test. */
+  lamp_hw_boot_safe();
+
   /* Release the step lines before the mode bits turn the driver on. */
   HAL_GPIO_WritePin(PUL_GPIO_Port, PUL_Pin, GPIO_PIN_SET);
   HAL_GPIO_WritePin(DIR_GPIO_Port, DIR_Pin, GPIO_PIN_SET);
@@ -488,6 +553,7 @@ void Error_Handler(void)
     HAL_GPIO_WritePin(DIR2_GPIO_Port, DIR2_Pin, GPIO_PIN_SET);
     HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin, GPIO_PIN_SET);
   }
+  lamp_hw_cut();
   while (1) {
   }
 }

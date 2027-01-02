@@ -51,7 +51,8 @@ and `PE4` are 5 V tolerant (DS11532 Table 11). Each drive has **no
 enable input**: it is enabled whenever its supply is on, so the
 firmware never drives an enable pin. It boots with both reels stopped
 (TIM13 and TIM14 off, the PUL and DIR pins open-drain, high-Z, no step
-pulses). TIM1 stays de-initialised. `PE9` is unconfigured.
+pulses). TIM1 is initialised for lamp testing. `PE9`, `PE11`, `PE13`
+and `PE14` boot push-pull low.
 
 | Signal | MCU | Nucleo | Zio J1 | Drive | GPIO |
 |---|---|---|---|---|---|
@@ -79,8 +80,9 @@ from `CN10-4` (`PE9`) to `CN9-24` (`PF8`). Firmware on this branch
 steps Reel 1 only on `CN9-24`. Do the wire move and the flash in the
 same session. Keep both the 40 V reel supply and the 24 V tension
 supply **off** during the flash. Reel 1 will not step until the wire
-is on `CN9-24`. After the move, `CN10-4` / `PE9` is reserved for
-lamp-driver-revB1 `LAMP1` and is not yet wired.
+is on `CN9-24`. After the move, `CN10-4` / `PE9` is the planned
+lamp-driver-revB1 `LAMP1` output. Firmware configures it for
+`lamp test 1`. The lamp wires stay PLANNED until Joanne solders them.
 
 Joanne confirmed on Jan 1, 2027 at 2:37-2:42 PM PT that the
 single-point star ground is fitted and the machine works normally.
@@ -304,6 +306,7 @@ The firmware does not read the switches.
 | `motion/gate_z.c` | Z-index latch and 500-count ringing blanking. No HAL. |
 | `Core/Src/panel_link.c` | UART4 ring, `HAL_UART_Receive_IT`, error rearm, telemetry TX. |
 | `Core/Src/motor_hw.c` | TIM13 and TIM14 pulse output, STEP budget, the open-drain pins, LEDs, the 4 Hz log. |
+| `Core/Src/lamp_hw.c` | TIM1 lamp-test PWM, boot-low lamp pins, 2 s cutoff. |
 | `Core/Src/encoder_quad.c` | TIM3/TIM4/TIM8 32-bit unwrap, Z-index count, `EXTI15_10`. |
 | `Core/Src/console.c` | USART3 bench commands for the three encoders and CAN1. |
 | `Core/Src/can_bench.c` | HAL CAN1 start, filter, TX/RX. Boot never transmits. |
@@ -321,7 +324,7 @@ The firmware does not read the switches.
 
 | Task | Priority | Period | Role |
 |---|---|---|---|
-| MotionTask | realtime (48) | 1 ms | Panel drain, encoder unwrap, `panel_motor_tick_alarms`, TIM13 and TIM14 apply, telemetry, IWDG refresh. |
+| MotionTask | realtime (48) | 1 ms | Panel drain, encoder unwrap, `panel_motor_tick_alarms`, TIM13 and TIM14 apply, lamp-test poll, telemetry, IWDG refresh. |
 | CameraTriggerTask | high (40) | 1 ms | Reserved. Does not trigger a camera. |
 | TensionTask | above normal (32) | 5 ms | Reserved. Closed-loop tension is not implemented. The simulated 1 s taut delay stays in `panel_motor_tick`. |
 | ConsoleTask | normal (24) | 1 ms | USART3 commands, CAN drain, 4 Hz `LINK` line. USART3 TX is interrupt-driven, so a long `enc` or `help` reply does not delay MotionTask. |
@@ -331,7 +334,7 @@ TIM13 `CH1` on `PF8` makes Reel 1 step pulses. TIM14 `CH1` on `PF9` makes Reel 2
 step pulses at the same commanded rate. Both timers are APB1, 108 MHz.
 `motor_pwm_1mhz_timing` sets PSC so each still ticks at 1 MHz, so the
 commanded step rate is unchanged from the old TIM1 216 MHz path.
-TIM1 stays de-initialised for the later lamp-driver-revB1 strobe.
+TIM1 runs the bench lamp test on `PE9`/`PE11`/`PE13`/`PE14`.
 TIM3, TIM4 and TIM8 still count the
 encoders. Only ENC1, the Gate Counter Encoder, is still fitted. ENC2 and
 ENC3 support stays in the firmware so the existing `enc` lines keep the
@@ -452,6 +455,12 @@ until that wire is on `CN9-24`.
    reel's input reads OK, and B1 stops any reel that is still running.
 8. Unplug the panel UART. The shaft must ramp-stop within 1 s and stay
    stopped after the link returns until STOP, then a new PLAY.
+9. After the Reel 1 wire is on `CN9-24` and one lamp is soldered, with
+   motors stopped, type `lamp test 1` (or 2, 3, 4). The firmware sends
+   20 µs pulses at 500 Hz for 2 seconds, then prints `pulses=` and turns
+   the output off. `lamp stop` cuts it sooner. This reports pulses sent.
+   It does not confirm the lamp lit. Do not run a lamp test while a reel
+   or tension motor is moving.
 
 ## Rollback
 

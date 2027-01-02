@@ -7,6 +7,7 @@ motor-767/test/test_panel_motor_linked
 motor-767/test/test_gate_z
 motor-767/test/test_cubemars_mit
 motor-767/test/test_alarm_cli
+motor-767/test/test_lamp_test
 panel/Middlewares/ST/touchgfx/
 panel/TouchGFX/build/
 panel/screen*.png

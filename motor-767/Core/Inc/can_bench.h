@@ -26,5 +26,8 @@ uint8_t can_bench_last_rx(can_bench_frame_t *frame);
 void can_bench_drain(void);
 int can_bench_send(uint32_t id, const uint8_t data[8]);
 int can_bench_wait_rx(can_bench_frame_t *frame, uint32_t timeout_ms);
+void can_bench_note_enabled(uint32_t id, uint8_t on);
+void can_bench_note_pulse(uint8_t on);
+uint8_t can_bench_motion_busy(void);
 
 #endif /* CAN_BENCH_H */

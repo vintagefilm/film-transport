@@ -1,5 +1,6 @@
 #include "main.h"
 #include "console.h"
+#include "lamp_hw.h"
 #include "motor_hw.h"
 #include "motor_pwm.h"
 #include "reel_config.h"
@@ -326,6 +327,7 @@ void motor_hw_tim_period_elapsed(TIM_HandleTypeDef *htim)
 
 void motor_hw_emergency_stop(void)
 {
+  lamp_hw_cut();
   if (htim13.Instance == TIM13) {
     __HAL_TIM_DISABLE(&htim13);
   }
@@ -373,6 +375,11 @@ void motor_hw_apply(const panel_motor_t *motor)
   uint8_t want1 = motor->reel1_pulses;
   uint8_t want2 = motor->reel2_pulses;
   uint32_t hz = motor->step_hz;
+
+  if (lamp_hw_active()) {
+    want1 = 0u;
+    want2 = 0u;
+  }
 
   if (hw_cut) {
     pwm_stop();

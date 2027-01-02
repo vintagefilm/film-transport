@@ -10,6 +10,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "main.h"
+#include "lamp_hw.h"
 #include "motor_hw.h"
 
 void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName);
@@ -20,6 +21,7 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
   (void)xTask;
   (void)pcTaskName;
   /* Cut STEP/DIR immediately. The 100 ms IWDG then resets the board. */
+  lamp_hw_cut();
   motor_hw_emergency_stop();
   taskDISABLE_INTERRUPTS();
   for (;;) {

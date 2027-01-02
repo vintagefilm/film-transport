@@ -14,7 +14,7 @@ their contracts:
 | Source | What the host copies |
 |---|---|
 | `motor-767/Core/Src/motor_hw.c` `motor_hw_log` | The 4 Hz status line (`LINK`/`WAIT`, transport, `dir`, `hz`, `rpm`, `frame`, `tension`, `lamp`, `alm`, `fault`, `drop`, `err`, `wind`, `alm1`, `alm2`, `lat1`, `lat2`, `acfg`) |
-| `motor-767/Core/Src/console.c` | USART3 bench commands: `help`, `?`, `enc`, `enc 1\|2\|3`, `enc stream` / `enc watch`, `enc stop`, `enc zero` |
+| `motor-767/Core/Src/console.c` | USART3 bench commands: `help`, `?`, `enc`, `enc 1\|2\|3`, `enc stream` / `enc watch`, `enc stop`, `enc zero`, `lamp test 1`–`4`, `lamp stop` |
 | `common/link_protocol.h` | v1 binary frames: `0xA5`, CRC-8 poly `0x07` init 0, little-endian. Types `0x10` `0x11` `0x12` `0x80` |
 
 `USART3` (ST-LINK, `COM3`, 115200 8N1) is the text console. The binary link
@@ -62,6 +62,11 @@ so the taskbar button is not grouped with other `pythonw.exe` windows.
 
 Leave the camera backend on **Auto** or choose **Mock Camera**, and the
 scanner backend on **Mock Nucleo**. No SDK, no board.
+
+The **Lamp Test** tab sends `lamp test 1`–`4` and `lamp stop` on the same
+Nucleo console. Stop stays available while connected. Disconnect and close
+send `lamp stop` if the port is still open. Older firmware answers
+`unknown command`.
 
 The **F767 Encoders** card sits beside the U575 panel. It polls `enc`
 about six times a second and shows ENC1 Gate, ENC2 Supply / Dancer 1, and

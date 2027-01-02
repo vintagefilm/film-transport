@@ -59,6 +59,7 @@ class NucleoWorker(QThread):
         self._queue.put(("wind", feed, takeup))
 
     def close_backend(self) -> None:
+        self._queue.put(("lamp_stop",))
         self._queue.put(("close",))
 
     def send_command(self, command: str) -> None:
@@ -81,6 +82,7 @@ class NucleoWorker(QThread):
         self._queue.put(("can", command, minimum, timeout))
 
     def shutdown(self) -> None:
+        self._queue.put(("lamp_stop",))
         self._stop = True
         self._queue.put(("stop",))
         self.wait(4000)
@@ -138,7 +140,11 @@ class NucleoWorker(QThread):
         if op == "stop":
             self._stop = True
             return
+        if op == "lamp_stop":
+            self._lamp_stop_best_effort()
+            return
         if op == "close":
+            self._lamp_stop_best_effort()
             self._close_silent()
             self.connected_changed.emit(False)
             self.notice.emit("Nucleo disconnected.")
@@ -467,6 +473,15 @@ class NucleoWorker(QThread):
         self._note_encoder_lines(lines)
         if not self._enc_waiting:
             self._quiet_poll = False
+
+    def _lamp_stop_best_effort(self) -> None:
+        backend = self._backend
+        if backend is None or not backend.connected:
+            return
+        try:
+            backend.send_command("lamp stop")
+        except Exception:
+            pass
 
     def _close_silent(self) -> None:
         backend = self._backend

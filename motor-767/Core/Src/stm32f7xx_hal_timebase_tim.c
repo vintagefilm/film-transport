@@ -21,6 +21,7 @@
 #include "stm32f7xx_hal.h"
 #include "stm32f7xx_hal_tim.h"
 /* USER CODE BEGIN Includes */
+#include "lamp_hw.h"
 #include "motor_hw.h"
 /* USER CODE END Includes */
 
@@ -148,6 +149,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     return;
   }
   motor_hw_tim_period_elapsed(htim);
+  lamp_hw_tim_period_elapsed(htim);
 }
 /* USER CODE END 1 */
 
